@@ -1,0 +1,10 @@
+{
+  "fake-sms": { "login": "demo", "password": "pä ss\"wörd", "code": "004217" },
+  "fake-approval": {},
+  "fake-captcha": { "captcha": "7K2M", "kind": "personal" },
+  "fake-oauth": { "callback_url": "code=demo" },
+  "fake-hub": { "token": "demo-token" },
+  "fake-search": { "token": "demo-token" },
+  "fake-trouble": { "login": "demo", "password": "pä ss\"wörd", "code": "004217" },
+  "examplebank": { "token": "demo-token" }
+}
