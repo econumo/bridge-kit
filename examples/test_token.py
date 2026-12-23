@@ -151,3 +151,8 @@ def test_log_holds_no_token(start):
 @pytest.mark.parametrize("file", ["token-go/main.go", "token-python/bridge.py"])
 def test_stays_short(file):
     assert len((HERE / file).read_text().splitlines()) <= 150
+
+
+@pytest.mark.parametrize("connection", ["v1.a", "v1.", "v1.\u00e9", "nonsense", "v1.!!!!"])
+def test_text_that_is_no_connection(start, connection):
+    assert start().ask(connection=connection) == {"error": "sign_in_again"}

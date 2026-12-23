@@ -13,6 +13,7 @@ services:
     mem_limit: 256m
     memswap_limit: 256m # the same as mem_limit: no swap
     networks: [bridges] # no published port: only Econumo is here too, not its database
+    stop_grace_period: 30s # an open request may carry a token the bank has just replaced
     restart: unless-stopped
 
 networks:

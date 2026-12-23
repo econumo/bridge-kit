@@ -48,9 +48,12 @@ type bridge struct {
 }
 
 func (b *bridge) RoundTrip(r *http.Request) (*http.Response, error) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, err
+	var body []byte
+	if r.Body != nil {
+		var err error
+		if body, err = io.ReadAll(r.Body); err != nil {
+			return nil, err
+		}
 	}
 	time.Sleep(b.delay)
 	if b.open {

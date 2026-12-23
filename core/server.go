@@ -79,19 +79,20 @@ func Serve(services ...Service) {
 
 // serve lets open requests finish: one may carry a token the bank has just replaced.
 func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	var stopped error
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
 		<-ctx.Done()
-		short, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		short, cancel := context.WithTimeout(context.Background(), answerWithin+3*time.Second)
 		defer cancel()
-		_ = server.Shutdown(short)
+		stopped = server.Shutdown(short)
 	}()
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	<-drained
-	return nil
+	return stopped
 }
 
 type discard struct{}

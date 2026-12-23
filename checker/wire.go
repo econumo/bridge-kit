@@ -122,18 +122,24 @@ var errStop = errors.New("stop")
 
 // send does one request. It follows no redirect.
 func (c *checker) send(method, path, authorization string, body any) (int, []byte, error) {
-	data, err := json.Marshal(body)
-	if err != nil {
-		return 0, nil, err
+	var data io.Reader
+	if body != nil {
+		text, err := json.Marshal(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		data = bytes.NewReader(text)
 	}
-	r, err := http.NewRequest(method, c.url+path, bytes.NewReader(data))
+	r, err := http.NewRequest(method, c.url+path, data)
 	if err != nil {
 		return 0, nil, err
 	}
 	if authorization != "" {
 		r.Header.Set("Authorization", authorization)
 	}
-	r.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
 	start := time.Now()
 	w, err := c.http.Do(r)
 	if err != nil {
@@ -272,7 +278,7 @@ func (s *session) settle(a reply) (reply, error) {
 		if a, err = s.post(with(s.request, map[string]any{"ask": id})); err != nil {
 			return a, err
 		}
-		if a.Ask != nil && a.Ask.ID == id && time.Since(start) < time.Second {
+		if a.Ask != nil && a.Ask.waiting() && time.Since(start) < time.Second {
 			time.Sleep(2 * time.Second)
 		}
 	}
