@@ -1,0 +1,261 @@
+package core
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net/url"
+	"sync"
+	"time"
+)
+
+const (
+	answerWithin   = 25 * time.Second // the protocol allows 30
+	idleTime       = 10 * time.Minute
+	resultTime     = 5 * time.Minute
+	longestSession = 30 * time.Minute
+	maxSessions    = 200
+	afterSave      = 200 * time.Millisecond // Run often ends right after Save
+	maxPerUser     = 3
+	maxWrong       = 5
+	maxResends     = 3
+	stillWorking   = "The bank is still working."
+)
+
+type sessionKey struct{ service, connectionID, session string }
+
+type openQuestion struct {
+	id       string
+	question Question
+	state    string // expected in the returned address
+	answers  chan map[string]string
+}
+
+// session is one sign-in or sync. Its Run goes on between Econumo's requests.
+type session struct {
+	key      sessionKey
+	seal     func(state []byte) string
+	stop     context.CancelCauseFunc
+	number   uint64 // rises with every session
+	mu       sync.Mutex
+	changed  chan struct{} // closed and replaced whenever something changes
+	open     *openQuestion
+	waitID   string
+	waitText string
+	state    []byte
+	newest   string // the connection Econumo should have; empty while it is unchanged
+	final    *answer
+	timer    *time.Timer
+	wrong    int
+	resends  int
+}
+
+func (s *session) notify() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *session) save(state []byte) {
+	sealed := s.seal(state)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(sealed) > maxConnection {
+		s.stop(errTooLarge)
+		return
+	}
+	s.state = append([]byte{}, state...)
+	s.newest = sealed
+	s.notify()
+}
+
+func (s *session) waiting(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waitID, s.waitText = rand.Text(), text
+	s.notify()
+}
+
+func (s *session) ask(ctx context.Context, q Question, interactive bool) (map[string]string, error) {
+	if !interactive {
+		return nil, ErrNeedsUser
+	}
+	state, err := checkQuestion(q)
+	if err != nil {
+		return nil, err
+	}
+	open := &openQuestion{id: rand.Text(), question: q, state: state, answers: make(chan map[string]string, 1)}
+	s.mu.Lock()
+	if q.Error == WrongAnswer {
+		s.wrong++
+	}
+	if s.wrong >= maxWrong {
+		s.mu.Unlock()
+		return nil, TryLater{}
+	}
+	s.open = open
+	s.notify()
+	s.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	case answers := <-open.answers:
+		if answers["resend"] != "" {
+			if s.resends++; s.resends > maxResends { // only Run's goroutine touches it
+				return nil, TryLater{}
+			}
+		}
+		return answers, nil
+	}
+}
+
+// answer takes the answers of a request, if they are for the open question.
+func (s *session) answer(r *wireRequest, keys answerKeys) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open == nil || s.open.id != r.Ask || !r.answered() {
+		return
+	}
+	given, ok := keys.open(r)
+	if !ok {
+		// Readable answers, or ones sealed to an old key: the same question
+		// again. Nothing the user typed was wrong.
+		s.open.id = rand.Text()
+		s.open.question.Error = ""
+		return
+	}
+	answers := s.open.question.pick(given)
+	if s.open.state != "" {
+		returned, err := url.Parse(answers["callback_url"])
+		if err != nil || returned.Query().Get("state") != s.open.state {
+			return // not the answer to this question: it stays open
+		}
+	}
+	open := s.open
+	s.open, s.waitID, s.waitText = nil, "", ""
+	open.answers <- answers
+}
+
+// wait returns what to tell Econumo now, within the time a request may take.
+func (s *session) wait(ctx context.Context, r *wireRequest) answer {
+	timeout := time.NewTimer(answerWithin)
+	defer timeout.Stop()
+	var saved <-chan time.Time
+	for expired := false; ; {
+		s.mu.Lock()
+		changed := s.changed
+		a := answer{Connection: s.newest}
+		switch {
+		case s.final != nil:
+			a = *s.final
+			s.mu.Unlock()
+			return a
+		case s.open != nil:
+			a.Ask = s.open.question.wire(s.open.id)
+			s.mu.Unlock()
+			return a
+		case expired, s.waitID != "" && s.waitID != r.Ask:
+			if s.waitID == "" {
+				s.waitID, s.waitText = rand.Text(), stillWorking
+			}
+			a.Ask = &wireQuestion{ID: s.waitID, Text: s.waitText}
+			s.mu.Unlock()
+			return a
+		case saved == nil && s.newest != "" && s.newest != r.Connection:
+			saved = time.After(afterSave)
+		}
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-saved:
+			expired = true
+		case <-timeout.C:
+			expired = true
+		case <-ctx.Done():
+			return answer{Error: "try_later"}
+		}
+	}
+}
+
+type sessions struct {
+	mu   sync.Mutex
+	all  map[sessionKey]*session
+	last uint64
+}
+
+var errFull = errors.New("too many sessions")
+
+func (m *sessions) get(key sessionKey) *session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.all[key]
+}
+
+// join returns the session of a request, and whether it is new.
+func (m *sessions) join(key sessionKey, create func() *session) (s *session, isNew bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.all[key]; s != nil {
+		s.touch()
+		return s, false, nil
+	}
+	var oldest *session
+	same := 0
+	for k, other := range m.all {
+		if k.service == key.service && k.connectionID == key.connectionID {
+			same++
+			if oldest == nil || other.number < oldest.number {
+				oldest = other
+			}
+		}
+	}
+	if same >= maxPerUser {
+		m.drop(oldest)
+	}
+	if len(m.all) >= maxSessions {
+		return nil, false, errFull
+	}
+	s = create()
+	m.last++
+	s.number = m.last
+	s.timer = time.AfterFunc(idleTime, func() { m.end(s) })
+	m.all[key] = s
+	return s, true, nil
+}
+
+// touch puts off the end of an unfinished session.
+func (s *session) touch() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.final == nil {
+		s.timer.Reset(idleTime)
+	}
+}
+
+func (s *session) finish(a answer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.final != nil {
+		return
+	}
+	s.open = nil
+	s.final = &a
+	s.timer.Reset(resultTime)
+	s.notify()
+}
+
+func (m *sessions) end(s *session) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.drop(s)
+}
+
+// drop needs m.mu. A request that still waits gets "try later" from finish.
+func (m *sessions) drop(s *session) {
+	if m.all[s.key] == s {
+		delete(m.all, s.key)
+	}
+	s.finish(answer{Error: "try_later"})
+	s.timer.Stop()
+	s.stop(errEnded)
+}
