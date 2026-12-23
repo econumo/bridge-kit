@@ -523,8 +523,11 @@ func TestInvalidQuestions(t *testing.T) {
 		"error": {Text: "x", OK: true, Error: "The password hunter2 is wrong"}, "too many": {Text: "x", Fields: many},
 		"taken id": {Text: "x", Fields: []Field{{ID: "resend"}}}, "same id": {Text: "x", Fields: append(codeField[:1:1], codeField...)},
 		"http link": {Text: "x", Link: &Link{URL: "http://bank.example"}}, "no state": {Text: "x", Link: &Link{URL: "https://bank.example", Returns: true}},
-		"short state": {Text: "x", Link: &Link{URL: "https://bank.example?state=1", Returns: true}},
-		"image":       {Text: "x", OK: true, Image: "https://bank.example/captcha.png"}, "svg": {Text: "x", OK: true, Image: "data:image/png;base64,PHN2Zz4="},
+		"a link nobody comes back from": {Text: "x", Link: &Link{URL: "https://bank.example"}},
+		"fields and ok":                 {Text: "x", Fields: codeField, OK: true},
+		"fields and coming back":        {Text: "x", Fields: codeField, Link: &Link{URL: "https://bank.example/?state=" + strings.Repeat("a", 32), Returns: true}},
+		"short state":                   {Text: "x", Link: &Link{URL: "https://bank.example?state=1", Returns: true}},
+		"image":                         {Text: "x", OK: true, Image: "https://bank.example/captcha.png"}, "svg": {Text: "x", OK: true, Image: "data:image/png;base64,PHN2Zz4="},
 		"long": {Text: strings.Repeat("x", maxText+1), OK: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -900,7 +903,7 @@ func TestJoinNeverCreatesForAnAsk(t *testing.T) {
 func TestResendNextToALink(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
-			got, err := c.Ask(ctx, Question{Text: "Code", Fields: codeField, Resend: true, Link: &Link{URL: "https://bank.example/?state=" + strings.Repeat("a", 32), Returns: true}})
+			got, err := c.Ask(ctx, Question{Text: "Code", Fields: codeField, Resend: true, Link: &Link{URL: "https://bank.example/help"}})
 			if got["resend"] != "1" {
 				t.Errorf("%v", got)
 			}

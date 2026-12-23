@@ -79,7 +79,9 @@ type field struct {
 }
 
 // waiting is true for a question with nothing to answer.
-func (q *question) waiting() bool { return len(q.Fields) == 0 && q.Link == nil && !q.OK }
+func (q *question) returns() bool { return q.Link != nil && q.Link.Returns }
+
+func (q *question) waiting() bool { return len(q.Fields) == 0 && !q.returns() && !q.OK }
 
 func (q *question) texts() string {
 	parts := []string{q.Title, q.Text}

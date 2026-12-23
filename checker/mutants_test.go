@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/hpke"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -381,6 +380,13 @@ func TestMutants(t *testing.T) {
 				}
 			}
 		}},
+		{"fields and a returning link", "format", "fake-oauth", func(b *bridge, _ io.Writer) {
+			b.answer = func(_, a object) {
+				if q, ok := a["ask"].(object); ok && q["link"] != nil {
+					q["fields"] = []any{object{"id": "login", "type": "text", "label": "Login"}}
+				}
+			}
+		}},
 		{"a link without https", "Q6", "fake-oauth", link(func(link object) {
 			link["url"] = strings.Replace(link["url"].(string), "https:", "http:", 1)
 		})},
@@ -602,7 +608,7 @@ func TestCorrectButUnusualSignIn(t *testing.T) {
 				c.Save([]byte("device"))
 				got, err := c.Ask(ctx, core.Question{
 					Text: "Sign in", Fields: []core.Field{{ID: "login", Type: core.Text, Label: "Login"}},
-					Link: &core.Link{URL: "https://bank.example/?state=" + rand.Text(), Returns: true},
+					Link: &core.Link{URL: "https://bank.example/register"},
 				})
 				if err != nil {
 					return core.Result{}, err
@@ -620,7 +626,7 @@ func TestCorrectButUnusualSignIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := newChecker("http://bridge", testSecret, &bridge{next: handler}, map[string]map[string]string{"unusual": {"login": "demo", "callback_url": "code=1"}})
+		c := newChecker("http://bridge", testSecret, &bridge{next: handler}, map[string]map[string]string{"unusual": {"login": "demo"}})
 		c.wrongAnswers = true
 		if err := c.run(""); err != nil || len(c.failed) != 0 || !c.passed["A3"] {
 			t.Error(err, c.failed)

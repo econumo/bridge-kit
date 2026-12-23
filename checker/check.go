@@ -504,6 +504,8 @@ func (s *session) checkQuestion(q *question, interactive bool) {
 	c.check("format", q.Text != "" && short(q.Text, 2000) && short(q.Title, 100), "%s: the text or title of a question", s.name)
 	c.check("format", q.Error == "" || q.Error == "wrong_answer" || q.Error == "code_expired", "%s: the error of a question", s.name)
 	c.check("format", len(q.Fields) <= 8, "%s: more than 8 fields", s.name)
+	one := (len(q.Fields) == 0 || !q.OK) && (!q.returns() || (len(q.Fields) == 0 && !q.OK))
+	c.check("format", one, "%s: a question with more than one of fields, ok and a returning link", s.name)
 	c.check("format", q.Image == "" || isPicture(q.Image, 512<<10), "%s: the image of a question", s.name)
 	for _, f := range q.Fields {
 		c.check("format", validID.MatchString(f.ID) && f.ID != "resend" && f.ID != "callback_url", "%s: the id of a field", s.name)

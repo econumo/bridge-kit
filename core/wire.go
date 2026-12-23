@@ -125,8 +125,17 @@ func checkQuestion(q Question) (state string, err error) {
 	if q.Error != "" && q.Error != WrongAnswer && q.Error != CodeExpired {
 		return bad("error")
 	}
-	if len(q.Fields) == 0 && q.Link == nil && !q.OK {
+	kinds := 0
+	for _, is := range []bool{len(q.Fields) > 0, q.OK, q.Link != nil && q.Link.Returns} {
+		if is {
+			kinds++
+		}
+	}
+	if kinds == 0 {
 		return bad("nothing to answer: use Waiting")
+	}
+	if kinds > 1 {
+		return bad("only one of fields, ok and a returning link")
 	}
 	if q.Resend && len(q.Fields) == 0 {
 		return bad("resend without fields")

@@ -97,7 +97,9 @@ func Minor(units int64, digits int) string {
 	return sign + text[:len(text)-digits] + "." + text[len(text)-digits:]
 }
 
-// Question is shown to the user by Econumo as plain text.
+// Question is shown to the user by Econumo as plain text. It has exactly one of
+// Fields, OK and a Link that returns; a Link that does not return may go with
+// the other two.
 type Question struct {
 	Title  string
 	Text   string
