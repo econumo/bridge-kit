@@ -280,17 +280,21 @@ func (c *checker) guesses(s service) {
 	v := c.session(s.ID, connectionID, nil)
 	defer v.cancel()
 	a, err := v.send()
-	for range 5 {
-		if err != nil || a.Ask == nil || len(a.Ask.Fields) == 0 {
+	wrong := 0
+	// Some replies may be accepted, such as a login that is asked for alone.
+	for range 10 {
+		if err != nil || a.Ask == nil || len(a.Ask.Fields) == 0 || a.Ask.Link != nil || wrong == 5 {
 			break
 		}
-		wrong := map[string]string{}
+		typed := map[string]string{}
 		for _, f := range a.Ask.Fields {
-			wrong[f.ID] = "checker-wrong"
+			typed[f.ID] = "checker-wrong"
 		}
-		a, err = v.reply(a.Ask, wrong)
+		if a, err = v.reply(a.Ask, typed); a.Error != "" || (a.Ask != nil && a.Ask.Error == "wrong_answer") {
+			wrong++
+		}
 	}
-	if err == nil && a.Ask != nil && len(a.Ask.Fields) == 0 {
+	if err == nil && a.Error == "" && wrong < 5 {
 		c.skip("needs a service that starts with fields", "N9")
 		return
 	}
@@ -480,13 +484,16 @@ func (c *checker) compare(s service, connected reply, parts [3]reply) {
 		slices.Sort(out)
 		return out
 	}
+	for _, a := range append(parts[:], connected) {
+		if len(a.Errors) > 0 {
+			return // something may rightly be missing
+		}
+	}
 	for _, part := range parts {
 		c.check("A1", slices.Equal(ids(connected), ids(part)), "%s: two answers have different account ids", s.ID)
 	}
-	if len(parts[0].Errors) == 0 && len(parts[1].Errors) == 0 && len(parts[2].Errors) == 0 {
-		if !c.check("A3", slices.Equal(rows(false, parts[0]), rows(false, parts[1:]...)), "%s: one month and its two halves have different transactions", s.ID) {
-			return
-		}
+	if !c.check("A3", slices.Equal(rows(false, parts[0]), rows(false, parts[1:]...)), "%s: one month and its two halves have different transactions", s.ID) {
+		return
 	}
 	c.check("A2", slices.Equal(rows(true, parts[0]), rows(true, parts[1:]...)), "%s: the same transaction had two ids", s.ID)
 }

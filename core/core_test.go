@@ -943,3 +943,25 @@ func TestStoppingLetsRequestsFinish(t *testing.T) {
 		t.Errorf("%v, finished %v", err, finished)
 	}
 }
+
+func TestNothingAtAllIsNoSuccess(t *testing.T) {
+	h := start(t, run(func(context.Context, *Call) (Result, error) { return Result{}, nil }))
+	wantError(t, h.post(req()), "try_later")
+}
+
+func TestEndedSessionStillBringsTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
+			c.Save([]byte("replaced"))
+			<-ctx.Done()
+			return Result{}, ctx.Err()
+		}))
+		go func() {
+			time.Sleep(100 * time.Millisecond) // before the saved state is answered
+			h.raw("POST", "/v1/accounts", []byte(`{"service":"bank","connection_id":"user-1.0","session":"session-1","cancel":true}`))
+		}()
+		if a := h.post(req()); a.Error != "try_later" || a.Connection == "" {
+			t.Errorf("%+v", a)
+		}
+	})
+}

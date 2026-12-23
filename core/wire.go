@@ -207,6 +207,9 @@ type wireTransaction struct {
 // resultAnswer keeps the rules a provider could easily miss: only booked rows
 // inside the dates, no row without a usable id or amount, no id twice.
 func resultAnswer(r Request, result Result, now time.Time) (answer, error) {
+	if len(result.Accounts) == 0 && len(result.Errors) == 0 {
+		return answer{}, mistake("no accounts and no errors")
+	}
 	out := answer{Accounts: []wireAccount{}, FetchedAt: now.Unix()}
 	accounts := map[string]bool{}
 	dropped := 0

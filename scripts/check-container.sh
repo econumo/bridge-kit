@@ -13,6 +13,10 @@ secret=$(openssl rand -hex 32)
 compose up -d --build
 docker build -q -t bridge-checker -f checker/Dockerfile .
 compose logs -f --no-color example-bridge > "$work/bridge.log" 2>&1 &
+for _ in $(seq 60); do
+  grep -q "bridge started" "$work/bridge.log" && break
+  sleep 0.5
+done
 BRIDGE_SECRET=$secret docker run --rm --network bridge-check_bridges -e BRIDGE_SECRET \
   -v "$PWD/checker/answers.example.json:/answers.json:ro" -v "$work:/log:ro" \
   bridge-checker --url http://example-bridge:8192 --answers /answers.json --wrong-answers --log-file /log/bridge.log

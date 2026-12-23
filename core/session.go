@@ -269,7 +269,10 @@ func (m *sessions) drop(s *session) {
 	if m.all[s.key] == s {
 		delete(m.all, s.key)
 	}
-	s.finish(answer{Error: "try_later"})
+	s.mu.Lock()
+	newest := s.newest // the bank may have replaced a token a moment ago
+	s.mu.Unlock()
+	s.finish(answer{Error: "try_later", Connection: newest})
 	s.timer.Stop()
 	s.stop(errEnded)
 }

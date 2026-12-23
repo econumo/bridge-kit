@@ -463,12 +463,19 @@ func TestMutants(t *testing.T) {
 			})
 		}},
 		{"endless tries", "N9", "fake-hub", func(b *bridge, _ io.Writer) {
+			wrong := false
 			between(t, b, func(r object, open func(string) map[string]string) map[string]string {
-				if answers := properly(r, open); answers["token"] != "checker-wrong" {
-					return answers
+				answers := properly(r, open)
+				if wrong = answers["token"] == "checker-wrong"; wrong {
+					return nil // it does not open, so core does not count it
 				}
-				return nil // it does not open, which is no wrong answer
+				return answers
 			})
+			b.answer = func(_, a object) {
+				if q, ok := a["ask"].(object); ok && wrong {
+					q["error"] = "wrong_answer"
+				}
+			}
 		}},
 		{"a readable connection", "C1", "fake-sms", func(b *bridge, _ io.Writer) {
 			b.request = func(r object) {
@@ -611,9 +618,27 @@ func TestCorrectButUnusualSignIn(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := newChecker("http://bridge", testSecret, &bridge{next: handler}, map[string]map[string]string{"unusual": {"login": "demo", "callback_url": "code=1"}})
+		c.wrongAnswers = true
 		if err := c.run(""); err != nil || len(c.failed) != 0 || !c.passed["A3"] {
 			t.Error(err, c.failed)
 		}
 		time.Sleep(time.Hour)
 	})
+}
+
+func TestPartialErrorIsNoFailure(t *testing.T) {
+	r := check(t, func(b *bridge, _ io.Writer) {
+		syncs := 0
+		b.answer = func(r, a object) {
+			if accounts, _ := a["accounts"].([]any); accounts != nil && r["balances_only"] != true {
+				if syncs++; syncs == 1 {
+					a["accounts"], a["errors"] = accounts[1:], []any{"Card 1234 could not be read."}
+				}
+			}
+		}
+	}, "fake-hub")
+	delete(r.failed, "N6") // the repeat of an answer is not cut here
+	if len(r.failed) != 0 {
+		t.Error(r.failed)
+	}
 }
