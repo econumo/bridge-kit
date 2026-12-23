@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -96,13 +97,31 @@ func exampleAnswers(t *testing.T) map[string]map[string]string {
 	return answers
 }
 
+// lockedLog is written by the bridge and by a mutant.
+type lockedLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *lockedLog) Bytes() []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return bytes.Clone(l.buf.Bytes())
+}
+
 // check runs the checker with every option, in made-up time.
 func check(t *testing.T, change func(b *bridge, log io.Writer), services ...string) *report {
 	t.Helper()
 	var out *report
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(time.Until(time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)))
-		var log bytes.Buffer
+		var log lockedLog
 		var chosen []core.Service
 		for _, s := range fakebank.New().Services() {
 			if len(services) == 0 || slices.Contains(services, s.ID) {
