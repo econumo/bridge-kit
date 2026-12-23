@@ -216,7 +216,7 @@ func resultAnswer(r Request, result Result, now time.Time) (answer, error) {
 			return answer{}, mistake("invalid account: id, name, currency or balance")
 		}
 		accounts[id] = true
-		w := wireAccount{ID: a.ID, Name: a.Name, Currency: a.Currency, Balance: a.Balance, Transactions: []wireTransaction{}}
+		w := wireAccount{ID: a.ID, Name: a.Name, Currency: a.Currency, Balance: strings.TrimPrefix(a.Balance, "+"), Transactions: []wireTransaction{}}
 		if a.Org != "" {
 			w.Org = &wireOrg{Name: a.Org}
 		}
@@ -252,7 +252,7 @@ func rows(r Request, all []Transaction) (out []wireTransaction, dropped int) {
 		if !t.Pending && !t.Time.IsZero() && !inside {
 			continue
 		}
-		w := wireTransaction{ID: t.ID, Pending: t.Pending, Amount: t.Amount, Payee: t.Payee, Description: t.Description}
+		w := wireTransaction{ID: t.ID, Pending: t.Pending, Amount: strings.TrimPrefix(t.Amount, "+"), Payee: t.Payee, Description: t.Description}
 		_, seen := booked[t.ID]
 		if t.Pending {
 			_, seen = held[t.ID]

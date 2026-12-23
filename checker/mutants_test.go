@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdh"
 	"crypto/hpke"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -121,6 +123,7 @@ func check(t *testing.T, change func(b *bridge, log io.Writer), services ...stri
 			t.Fatal(err)
 		}
 		time.Sleep(time.Hour) // every session has ended
+		synctest.Wait()
 		c.log(log.Bytes())
 		out = c.report
 	})
@@ -560,4 +563,38 @@ func TestLogFile(t *testing.T) {
 	if len(c.failed["G4"]) == 0 || len(c.failed) != 1 {
 		t.Error(c.failed)
 	}
+}
+
+// A device id saved before the sign-in, and a question with fields and a link.
+func TestCorrectButUnusualSignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := core.Service{ID: "unusual", Name: "Unusual", Run: func(ctx context.Context, c *core.Call) (core.Result, error) {
+			if string(c.State) != "signed in" {
+				c.Save([]byte("device"))
+				got, err := c.Ask(ctx, core.Question{
+					Text: "Sign in", Fields: []core.Field{{ID: "login", Type: core.Text, Label: "Login"}},
+					Link: &core.Link{URL: "https://bank.example/?state=" + rand.Text(), Returns: true},
+				})
+				if err != nil {
+					return core.Result{}, err
+				}
+				if got["login"] != "demo" {
+					return core.Result{}, core.ErrUnsupported
+				}
+				c.Save([]byte("signed in"))
+			}
+			return core.Result{Accounts: []core.Account{{ID: "a", Name: "A", Currency: "EUR", Balance: "1", Transactions: []core.Transaction{
+				{ID: "two  spaces", Amount: "1", Time: time.Now().AddDate(0, 0, -3).Truncate(24 * time.Hour)},
+			}}}}, nil
+		}}
+		handler, err := core.NewHandler(core.Config{Secret: testSecret, Keys: []string{testKey}}, service)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := newChecker("http://bridge", testSecret, &bridge{next: handler}, map[string]map[string]string{"unusual": {"login": "demo", "callback_url": "code=1"}})
+		if err := c.run(""); err != nil || len(c.failed) != 0 || !c.passed["A3"] {
+			t.Error(err, c.failed)
+		}
+		time.Sleep(time.Hour)
+	})
 }

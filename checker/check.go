@@ -324,9 +324,11 @@ func (s *session) signIn(answers map[string]string) (reply, error) {
 			}
 		}
 		if q.Link != nil && q.Link.Returns {
-			if given, err = s.follow(q, answers["callback_url"]); err != nil {
+			back, err := s.follow(q, answers["callback_url"])
+			if err != nil {
 				return a, err
 			}
+			given["callback_url"] = back
 		}
 		s.shown += q.texts()
 		if a, err = s.reply(q, given); err != nil {
@@ -357,34 +359,35 @@ func (s *session) repeat(rule string, want reply) {
 
 // follow makes the address the bank would send the user back to, after trying
 // one with another state.
-func (s *session) follow(q *question, result string) (map[string]string, error) {
+func (s *session) follow(q *question, result string) (string, error) {
 	link, err := url.Parse(q.Link.URL)
+	connected := s.request["connection"] != nil // a device id may be saved before the sign-in
 	if !s.c.check("sign-in", err == nil && result != "", "%s: the file has no callback_url", s.name) {
-		return nil, errStop
+		return "", errStop
 	}
 	back := callback + "?" + result + "&state="
 	forged, err := s.sealed(q.ID, map[string]string{"callback_url": back + strings.Repeat("x", 26)}, nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	// The question may stay open under its id: a forged address is no answer.
 	a, err := s.post(forged)
 	if err == nil {
 		a, err = s.settle(a)
 	}
-	if !s.c.check("Q5", err == nil && a.Accounts == nil && a.Connection == "" && (a.Ask != nil || a.Error != ""), "%s: an address with another state was accepted", s.name) {
-		return nil, errStop
+	if !s.c.check("Q5", err == nil && a.Accounts == nil && (connected || a.Connection == "") && (a.Ask != nil || a.Error != ""), "%s: an address with another state was accepted", s.name) {
+		return "", errStop
 	}
 	if a.Ask == nil {
-		return nil, errStop // refused for good, which is safe
+		return "", errStop // refused for good, which is safe
 	}
 	if a.Ask.Link != nil {
 		*q = *a.Ask
 		if link, err = url.Parse(q.Link.URL); err != nil {
-			return nil, errStop
+			return "", errStop
 		}
 	}
-	return map[string]string{"callback_url": back + url.QueryEscape(link.Query().Get("state"))}, nil
+	return back + url.QueryEscape(link.Query().Get("state")), nil
 }
 
 func (c *checker) connection(s service, all []service, connection string) {
@@ -565,7 +568,7 @@ func (s *session) checkAccounts(a reply, request map[string]any) {
 		from, to := request["start_date"].(int64), request["end_date"].(int64)
 		held, booked := map[string]bool{}, map[string]bool{}
 		for _, t := range x.Transactions {
-			c.check("A2", clean(t.ID), "%s: a transaction id is empty or has spaces at its ends", s.name)
+			c.check("A2", t.ID != "" && t.ID == strings.TrimSpace(t.ID), "%s: a transaction id is empty or has spaces at its ends", s.name)
 			c.check("A4", validAmount.MatchString(t.Amount), "%s: an amount", s.name)
 			mine, other := booked, held
 			if t.Pending {

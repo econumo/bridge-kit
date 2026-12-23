@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -65,17 +66,32 @@ func Serve(services ...Service) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	listener, err := net.Listen("tcp", server.Addr)
+	if err == nil {
+		logger.Info("bridge started", "address", server.Addr, "services", len(services))
+		err = serve(ctx, server, listener)
+	}
+	if err != nil {
+		logger.Error("bridge stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+// serve lets open requests finish: one may carry a token the bank has just replaced.
+func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		short, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(short)
 	}()
-	logger.Info("bridge started", "address", server.Addr, "services", len(services))
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		logger.Error("bridge stopped", "error", err)
-		os.Exit(1)
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
 	}
+	<-drained
+	return nil
 }
 
 type discard struct{}
@@ -244,28 +260,26 @@ func (b *bridge) handle(ctx context.Context, r *wireRequest) answer {
 	if !ok {
 		return answer{Error: "unsupported"}
 	}
-	s := b.sessions.get(r.key())
-	if s == nil && r.Ask != "" {
-		return answer{Error: "try_later"} // never a new sign-in
-	}
 	var state []byte
-	if s == nil && r.Connection != "" {
-		if state, ok = openConnection(b.keys, r.Connection, r.Service, r.ConnectionID); !ok {
-			return answer{Error: "sign_in_again"}
-		}
-	}
 	var runContext context.Context
-	s, isNew, err := b.sessions.join(r.key(), func() *session {
+	s, isNew, err := b.sessions.join(r.key(), r.Ask == "", func() (*session, error) {
+		if r.Connection != "" {
+			if state, ok = openConnection(b.keys, r.Connection, r.Service, r.ConnectionID); !ok {
+				return nil, ErrSignInAgain
+			}
+		}
 		var stop context.CancelCauseFunc
 		runContext, stop = context.WithCancelCause(context.Background())
 		return &session{
 			key: r.key(), stop: stop, changed: make(chan struct{}), state: state,
 			seal: func(state []byte) string { return sealConnection(b.keys[0], state, r.Service, r.ConnectionID) },
-		}
+		}, nil
 	})
 	if err != nil {
-		b.log.Warn("too many sessions")
-		return answer{Error: "try_later", RetryAfter: 60}
+		if errors.Is(err, errFull) {
+			b.log.Warn("too many sessions")
+		}
+		return errorAnswer(err)
 	}
 	if isNew {
 		call := &Call{Request: r.request(), State: state, session: s, client: newClient(service.Hosts)}
@@ -316,13 +330,13 @@ func (b *bridge) run(ctx context.Context, service Service, c *Call) {
 		s.mu.Unlock()
 		outcome = a.Error
 	}
-	s.finish(a)
-	s.stop(errEnded)
 	attrs := []any{"service", service.ID, "outcome", outcome, "seconds", int(time.Since(start).Seconds())}
 	if outcome == "try_later" {
 		attrs = append(attrs, "type", errorTypes(err))
 	}
 	b.log.Info("session finished", attrs...)
+	s.finish(a)
+	s.stop(errEnded)
 }
 
 func errorAnswer(err error) answer {
@@ -330,6 +344,8 @@ func errorAnswer(err error) answer {
 		return answer{Error: "try_later", RetryAfter: int64(later.RetryAfter / time.Second)}
 	}
 	switch {
+	case errors.Is(err, errFull):
+		return answer{Error: "try_later", RetryAfter: 60}
 	case errors.Is(err, ErrSignInAgain):
 		return answer{Error: "sign_in_again"}
 	case errors.Is(err, ErrNeedsUser):

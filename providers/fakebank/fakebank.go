@@ -266,6 +266,9 @@ func (b *Bank) spend(token string) bool {
 	if b.used[token] {
 		return false
 	}
+	if len(b.used) >= 10000 { // forgetting is fine, growing for ever is not
+		clear(b.used)
+	}
 	b.used[token] = true
 	return true
 }

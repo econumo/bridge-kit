@@ -98,6 +98,12 @@ func (s *session) ask(ctx context.Context, q Question, interactive bool) (map[st
 
 	select {
 	case <-ctx.Done():
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.open == open { // Run may go on after a time limit of its own
+			s.open = nil
+			s.notify()
+		}
 		return nil, context.Cause(ctx)
 	case answers := <-open.answers:
 		if answers["resend"] != "" {
@@ -125,7 +131,7 @@ func (s *session) answer(r *wireRequest, keys answerKeys) {
 		return
 	}
 	answers := s.open.question.pick(given)
-	if s.open.state != "" {
+	if s.open.state != "" && answers["resend"] == "" {
 		returned, err := url.Parse(answers["callback_url"])
 		if err != nil || returned.Query().Get("state") != s.open.state {
 			return // not the answer to this question: it stays open
@@ -191,13 +197,21 @@ func (m *sessions) get(key sessionKey) *session {
 	return m.all[key]
 }
 
-// join returns the session of a request, and whether it is new.
-func (m *sessions) join(key sessionKey, create func() *session) (s *session, isNew bool, err error) {
+// join returns the session of a request, and whether it is new. Looking for it
+// and creating it are one step: a request with an "ask" must never start a
+// sign-in because its session ended a moment ago.
+func (m *sessions) join(key sessionKey, mayCreate bool, create func() (*session, error)) (s *session, isNew bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if s := m.all[key]; s != nil {
 		s.touch()
 		return s, false, nil
+	}
+	if !mayCreate {
+		return nil, false, TryLater{}
+	}
+	if s, err = create(); err != nil {
+		return nil, false, err
 	}
 	var oldest *session
 	same := 0
@@ -213,9 +227,9 @@ func (m *sessions) join(key sessionKey, create func() *session) (s *session, isN
 		m.drop(oldest)
 	}
 	if len(m.all) >= maxSessions {
+		s.stop(errEnded)
 		return nil, false, errFull
 	}
-	s = create()
 	m.last++
 	s.number = m.last
 	s.timer = time.AfterFunc(idleTime, func() { m.end(s) })

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -862,5 +863,83 @@ func TestMinor(t *testing.T) {
 		if got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
+	}
+}
+
+func TestGivenUpQuestionIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
+			short, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			if _, err := c.Ask(short, Question{Text: "Code", Fields: codeField}); !errors.Is(err, context.DeadlineExceeded) {
+				t.Error(err)
+			}
+			_, err := c.Ask(ctx, Question{Text: "Too late", OK: true})
+			return account(), err
+		}))
+		first := question(t, h.post(req()))
+		time.Sleep(2 * time.Minute)
+		if now := question(t, h.post(req())); now.ID == first.ID || now.Text != "Too late" {
+			t.Errorf("%+v", now)
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
+func TestJoinNeverCreatesForAnAsk(t *testing.T) {
+	m := &sessions{all: map[sessionKey]*session{}}
+	_, _, err := m.join(sessionKey{"bank", "user", "ended"}, false, func() (*session, error) {
+		t.Error("a new sign-in")
+		return nil, errFull
+	})
+	if !errors.Is(err, TryLater{}) {
+		t.Error(err)
+	}
+}
+
+func TestResendNextToALink(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
+			got, err := c.Ask(ctx, Question{Text: "Code", Fields: codeField, Resend: true, Link: &Link{URL: "https://bank.example/?state=" + strings.Repeat("a", 32), Returns: true}})
+			if got["resend"] != "1" {
+				t.Errorf("%v", got)
+			}
+			return account(), err
+		}))
+		if a := h.reply(req(), question(t, h.post(req())).ID, map[string]string{"resend": "1"}); a.Accounts == nil {
+			t.Errorf("%+v", a)
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
+func TestPlusSignIsDropped(t *testing.T) {
+	h := start(t, run(func(context.Context, *Call) (Result, error) {
+		return account(Transaction{ID: "1", Amount: "+5.00", Time: time.Unix(1500, 0)}), nil
+	}))
+	if a := h.post(req()); a.Accounts[0].Transactions[0].Amount != "5.00" {
+		t.Errorf("%+v", a)
+	}
+}
+
+func TestStoppingLetsRequestsFinish(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	finished := false
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		stop()
+		time.Sleep(200 * time.Millisecond)
+		finished = true
+	})}
+	go func() {
+		if r, err := http.Get("http://" + listener.Addr().String()); err == nil {
+			r.Body.Close()
+		}
+	}()
+	if err := serve(ctx, server, listener); err != nil || !finished {
+		t.Errorf("%v, finished %v", err, finished)
 	}
 }
