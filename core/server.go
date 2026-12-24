@@ -160,7 +160,7 @@ func serviceList(answerKey string, services []Service) ([]byte, error) {
 			return nil, fmt.Errorf("service %q: no Run", s.ID)
 		case s.Logo != "" && !isPicture(s.Logo, maxLogo):
 			return nil, fmt.Errorf("service %q: logo", s.ID)
-		case len(s.Banks) > 20000 || (len(s.Banks) > 0 && s.SearchBanks != nil):
+		case len(s.Banks) > 20000:
 			return nil, fmt.Errorf("service %q: banks", s.ID)
 		case s.BanksURL != "" && !isHTTPS(s.BanksURL), s.SignupURL != "" && !isHTTPS(s.SignupURL):
 			return nil, fmt.Errorf("service %q: addresses must be https", s.ID)

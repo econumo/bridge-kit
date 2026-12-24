@@ -22,7 +22,7 @@ type Service struct {
 	Aliases   []string
 	Countries []string
 
-	// An intermediary lists its banks, or searches them.
+	// An intermediary lists its banks, or searches them, or lists the popular ones and searches the rest.
 	Banks       []string
 	SearchBanks func(ctx context.Context, query string) ([]Bank, error)
 	BanksURL    string

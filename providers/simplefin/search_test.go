@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -68,6 +69,24 @@ func TestSearchReadsNamesAndLogos(t *testing.T) {
 			t.Errorf("a day later it asks again: %q %v", queries, err)
 		}
 	})
+}
+
+// Econumo drops a found bank that is listed already, by its name.
+func TestSearchFindsAPopularBankUnderItsListedName(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newSearch(func(*http.Request) (int, string) {
+			return 200, page(2, row("default_50x50.png", "Royal Bank of Canada "), row("default_50x50.png", "RBC Express"))
+		})
+		banks, err := s.banks(t.Context(), "rbc")
+		if err != nil || len(banks) != 2 || banks[0].Name != "RBC Royal Bank of Canada" || banks[1].Name != "RBC Express" {
+			t.Errorf("%+v %v", banks, err)
+		}
+	})
+	for theirs, ours := range known {
+		if theirs == ours || !slices.Contains(popular, ours) {
+			t.Errorf("%q is not in the list as %q", theirs, ours)
+		}
+	}
 }
 
 func TestSearchAsksOnceASecond(t *testing.T) {

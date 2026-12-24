@@ -16,8 +16,8 @@ Nothing is stored here.
 
 **About `SIMPLEFIN_SEARCH`.** SimpleFIN has no API for its list of banks, so the bridge reads its public
 search page, at most once a second, and keeps an answer for a day. The page may change without notice:
-the search then finds nothing and the bridge logs `bank search failed`. Without the setting users type
-`SimpleFIN` and see a link to that page. Ask SimpleFIN before you turn it on for many users.
+the search then finds nothing and the bridge logs `bank search failed`. Without the setting users find
+the 50 popular banks the bridge knows by itself, and a link to that page for the others. Ask SimpleFIN before you turn it on for many users.
 
 **Limits of SimpleFIN**
 

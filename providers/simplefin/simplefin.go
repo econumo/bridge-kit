@@ -47,7 +47,7 @@ func Service(withSearch bool) core.Service {
 func (p provider) service() core.Service {
 	s := core.Service{
 		ID: "simplefin", Name: "SimpleFIN", Countries: []string{"US", "CA"}, Background: true, MaxDays: maxDays,
-		BanksURL: banksPage, SignupURL: home, Hosts: []string{"*" + hostSuffix}, Run: p.run,
+		BanksURL: banksPage, SignupURL: home, Banks: popular, Hosts: []string{"*" + hostSuffix}, Run: p.run,
 	}
 	if p.search != nil {
 		s.SearchBanks = p.search.banks

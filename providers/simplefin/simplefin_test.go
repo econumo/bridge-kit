@@ -284,6 +284,11 @@ func TestTheServiceSaysThatTheUserNeedsAnAccount(t *testing.T) {
 	if Service(true).SearchBanks == nil {
 		t.Error("no search")
 	}
+	for _, search := range []bool{false, true} {
+		if !slices.Contains(Service(search).Banks, "RBC Royal Bank of Canada") {
+			t.Error("the popular banks are not listed")
+		}
+	}
 	for _, address := range []string{s.SignupURL, s.BanksURL} {
 		if u, err := url.Parse(address); err != nil || !allowed(u) {
 			t.Error(address)

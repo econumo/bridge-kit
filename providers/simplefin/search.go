@@ -155,7 +155,11 @@ func readPage(page string) ([]found, error) {
 	}
 	var rows []found // cloned: a part of the page would keep all of it in memory
 	for _, e := range entries[:min(len(entries), maxShown)] {
-		rows = append(rows, found{name: strings.Clone(strings.TrimSpace(html.UnescapeString(e[2]))), logo: logoAddress(html.UnescapeString(e[1]))})
+		name := strings.Clone(strings.TrimSpace(html.UnescapeString(e[2])))
+		if ours, ok := known[name]; ok {
+			name = ours
+		}
+		rows = append(rows, found{name: name, logo: logoAddress(html.UnescapeString(e[1]))})
 	}
 	return rows, nil
 }
