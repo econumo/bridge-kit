@@ -29,7 +29,7 @@ type Service struct {
 	SignupURL   string
 
 	Background bool // a sync normally runs without the user
-	MaxDays    int
+	MaxDays    int  // the longest history; core cuts a longer request to it
 
 	// Hosts are the only hosts Call.HTTP reaches: exact names, or "*.bank.example".
 	Hosts []string

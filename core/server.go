@@ -283,7 +283,11 @@ func (b *bridge) handle(ctx context.Context, r *wireRequest) answer {
 		return errorAnswer(err)
 	}
 	if isNew {
-		call := &Call{Request: r.request(), State: state, session: s, client: NewClient(service.Hosts...)}
+		request := r.request()
+		if first := request.End.AddDate(0, 0, -service.MaxDays); service.MaxDays > 0 && !r.BalancesOnly && request.Start.Before(first) {
+			request.Start = first
+		}
+		call := &Call{Request: request, State: state, session: s, client: NewClient(service.Hosts...)}
 		go b.run(runContext, service, call)
 	} else {
 		s.answer(r, b.answers)

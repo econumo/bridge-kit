@@ -183,6 +183,17 @@ func TestALongSyncIsAskedInPiecesOf45Days(t *testing.T) {
 	}
 }
 
+func TestASyncOfDecadesIsCutToTheLongestHistory(t *testing.T) {
+	end := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	requests := 0
+	b := bridge(t, always(200, access), func(*http.Request) (int, string) { requests++; return 200, oneAccount })
+	s := connected(t, b)
+	requests = 0
+	if a := b.Session("simplefin", syncChanges(s, time.Unix(0, 0), end)).Send(); len(a.Accounts) != 1 || requests != 2 {
+		t.Errorf("%d requests, %+v", requests, a)
+	}
+}
+
 func TestOneBadAccountOrRowDoesNotSpoilTheRest(t *testing.T) {
 	end := time.Now().Truncate(time.Second)
 	posted := end.Add(-time.Hour).Unix()
