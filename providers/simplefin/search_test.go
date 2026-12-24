@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
 )
 
 const png = "\x89PNG\r\n\x1a\nlogo"
@@ -151,4 +152,37 @@ func TestLogosComeOnlyFromTheirHost(t *testing.T) {
 			t.Errorf("%+v %v", banks, err)
 		}
 	})
+}
+
+func TestABusyLogoHostIsAskedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		status := 503
+		s := newSearch(func(r *http.Request) (int, string) {
+			if r.URL.Host == logoHost {
+				return status, png
+			}
+			return 200, page(1, row("a.png", "Lakeside Bank"))
+		})
+		if banks, err := s.banks(t.Context(), "lake"); err != nil || banks[0].Logo != "" {
+			t.Fatalf("%+v %v", banks, err)
+		}
+		status = 200
+		if banks, err := s.banks(t.Context(), "lake"); err != nil || banks[0].Logo == "" {
+			t.Errorf("%+v %v", banks, err)
+		}
+	})
+}
+
+func TestTheCacheDoesNotKeepTheWholePage(t *testing.T) {
+	html := page(1, row("a.png", "Lakeside Bank"))
+	rows, err := readPage(html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := uintptr(unsafe.Pointer(unsafe.StringData(html)))
+	for _, text := range []string{rows[0].name, rows[0].logo} {
+		if at := uintptr(unsafe.Pointer(unsafe.StringData(text))); at >= first && at < first+uintptr(len(html)) {
+			t.Errorf("%q is a part of the page", text)
+		}
+	}
 }

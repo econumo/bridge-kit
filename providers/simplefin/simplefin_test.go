@@ -189,8 +189,23 @@ func TestASyncOfDecadesIsCutToTheLongestHistory(t *testing.T) {
 	b := bridge(t, always(200, access), func(*http.Request) (int, string) { requests++; return 200, oneAccount })
 	s := connected(t, b)
 	requests = 0
-	if a := b.Session("simplefin", syncChanges(s, time.Unix(0, 0), end)).Send(); len(a.Accounts) != 1 || requests != 2 {
+	if a := b.Session("simplefin", syncChanges(s, time.Unix(0, 0), end)).Send(); len(a.Accounts) != 1 || requests != 3 { // 91 days
 		t.Errorf("%d requests, %+v", requests, a)
+	}
+}
+
+func Test90DaysWithAClockChangeKeepTheirFirstHour(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, zone)
+	start := end.AddDate(0, 0, -90)
+	b := bridge(t, always(200, access), always(200, fmt.Sprintf(`{"accounts": [{"id": "A", "name": "Checking", "currency": "USD", "balance": "1.00",
+		"transactions": [{"id": "1", "posted": %d, "amount": "-1.00"}]}]}`, start.Add(time.Minute).Unix())))
+	a := b.Session("simplefin", syncChanges(connected(t, b), start, end)).Send()
+	if len(a.Accounts) != 1 || len(a.Accounts[0].Transactions) != 1 {
+		t.Errorf("%+v", a)
 	}
 }
 

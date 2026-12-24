@@ -153,9 +153,9 @@ func readPage(page string) ([]found, error) {
 	if n, err := strconv.Atoi(total[1]); err != nil || n != len(entries) || n == 0 {
 		return nil, errPageChanged
 	}
-	var rows []found
+	var rows []found // cloned: a part of the page would keep all of it in memory
 	for _, e := range entries[:min(len(entries), maxShown)] {
-		rows = append(rows, found{name: strings.TrimSpace(html.UnescapeString(e[2])), logo: logoAddress(html.UnescapeString(e[1]))})
+		rows = append(rows, found{name: strings.Clone(strings.TrimSpace(html.UnescapeString(e[2]))), logo: logoAddress(html.UnescapeString(e[1]))})
 	}
 	return rows, nil
 }
@@ -165,7 +165,7 @@ func logoAddress(address string) string {
 	if err != nil || u.Scheme != "https" || u.Host != logoHost || strings.Contains(u.Path, "/default_") {
 		return "" // or the placeholder
 	}
-	return u.String()
+	return strings.Clone(u.String())
 }
 
 // loadLogos fetches what is missing, eight at a time. Late ones are shown the
@@ -195,8 +195,8 @@ func (s *search) loadLogos(ctx context.Context, rows []found) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			status, body, err := s.get(ctx, address, maxLogo)
-			if err != nil {
-				return
+			if err != nil || status == http.StatusTooManyRequests || status >= 500 {
+				return // tried again the next time
 			}
 			logo := ""
 			if kind := http.DetectContentType(body); status == http.StatusOK && (kind == "image/png" || kind == "image/jpeg") {
