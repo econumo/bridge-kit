@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -32,10 +33,10 @@ func newSearch(f roundTrip) *search {
 func TestSearchReadsNamesAndLogos(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var queries []string
-		logos := 0
+		var logos atomic.Int32 // they are fetched in parallel
 		s := newSearch(func(r *http.Request) (int, string) {
 			if r.URL.Host == logoHost {
-				logos++
+				logos.Add(1)
 				if strings.HasSuffix(r.URL.Path, "broken.png") {
 					return 404, ""
 				}
@@ -59,8 +60,8 @@ func TestSearchReadsNamesAndLogos(t *testing.T) {
 		if len(queries) != 1 || queries[0] != "lake & co" {
 			t.Errorf("the second one should come from the cache: %q", queries)
 		}
-		if logos > 3 {
-			t.Errorf("%d logos fetched", logos)
+		if logos.Load() > 3 {
+			t.Errorf("%d logos fetched", logos.Load())
 		}
 		time.Sleep(25 * time.Hour)
 		if _, err := s.banks(t.Context(), "lake & co"); err != nil || len(queries) != 2 {
