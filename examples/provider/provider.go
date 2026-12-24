@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/econumo/econumo-bridges/core"
+	"github.com/econumo/bridge-kit/core"
 )
 
 // Service connects Hilltop Bank, which wants a password and a code from an SMS.

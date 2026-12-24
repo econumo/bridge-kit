@@ -2,8 +2,8 @@
 package main
 
 import (
-	"github.com/econumo/econumo-bridges/core"
-	"github.com/econumo/econumo-bridges/providers/fakebank"
+	"github.com/econumo/bridge-kit/core"
+	"github.com/econumo/bridge-kit/providers/fakebank"
 )
 
 func main() { core.Serve(fakebank.New().Services()...) }

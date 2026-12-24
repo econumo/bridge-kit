@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/econumo/econumo-bridges/internal/seal"
+	"github.com/econumo/bridge-kit/internal/seal"
 )
 
 type service struct {

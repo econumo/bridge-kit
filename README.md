@@ -1,8 +1,9 @@
-# Econumo bridges
+# Econumo bridge kit
 
-Bridges connect [Econumo](https://github.com/econumo/econumo), a self-hosted budgeting app, to banks.
+What you need to write a bridge. Bridges connect [Econumo](https://github.com/econumo/econumo), a self-hosted budgeting app, to banks.
 A bridge is a small web server that you run next to Econumo. The protocol is described in Econumo's
-guide, `docs/econumo-bridges.md`.
+guide, `docs/econumo-bridges.md`. Each bridge is a repository of its own, such as
+[econumo/bridge-simplefin](https://github.com/econumo/bridge-simplefin).
 
 **Work in progress.** No released Econumo can use these bridges yet. For a bridge that works today, see
 [econumo/bridge-example](https://github.com/econumo/bridge-example).
@@ -23,8 +24,8 @@ guide, `docs/econumo-bridges.md`.
 |---|---|
 | [`examples/`](examples) | Whole bridges in one file |
 | [`core/`](core) | The Go library |
-| [`providers/`](providers) | Banks written with it. [`simplefin`](providers/simplefin), and `fakebank`, which does not exist |
-| [`bridges/simplefin/`](bridges/simplefin) | SimpleFIN as a container: banks in the US and Canada |
+| [`bridgetest/`](bridgetest) | Plays Econumo in your bridge's tests |
+| [`providers/fakebank/`](providers/fakebank) | A bank that does not exist, with every kind of question |
 | [`bridges/example/`](bridges/example) | The fake bank as a container, to try out Econumo's side |
 | [`checker/`](checker) | Tests any running bridge against the rules |
 

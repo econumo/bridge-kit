@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/econumo/econumo-bridges/internal/seal"
+	"github.com/econumo/bridge-kit/internal/seal"
 )
 
 const (

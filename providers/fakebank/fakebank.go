@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/econumo/econumo-bridges/core"
+	"github.com/econumo/bridge-kit/core"
 )
 
 // What the services accept.

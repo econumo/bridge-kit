@@ -22,9 +22,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/econumo/econumo-bridges/core"
-	"github.com/econumo/econumo-bridges/internal/seal"
-	"github.com/econumo/econumo-bridges/providers/fakebank"
+	"github.com/econumo/bridge-kit/core"
+	"github.com/econumo/bridge-kit/internal/seal"
+	"github.com/econumo/bridge-kit/providers/fakebank"
 )
 
 const (

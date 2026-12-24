@@ -12,8 +12,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/econumo/econumo-bridges/core"
-	"github.com/econumo/econumo-bridges/internal/seal"
+	"github.com/econumo/bridge-kit/core"
+	"github.com/econumo/bridge-kit/internal/seal"
 )
 
 const secret = "test-only-secret-0123456789-0123456789"

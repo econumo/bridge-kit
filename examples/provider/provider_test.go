@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/econumo/econumo-bridges/bridgetest"
+	"github.com/econumo/bridge-kit/bridgetest"
 )
 
 func TestTheGuideShowsThisProvider(t *testing.T) {

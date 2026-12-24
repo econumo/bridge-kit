@@ -20,7 +20,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/econumo/econumo-bridges/core"
+	"github.com/econumo/bridge-kit/core"
 )
 
 // Service connects Hilltop Bank, which wants a password and a code from an SMS.
@@ -173,8 +173,8 @@ func call(ctx context.Context, c *core.Call, path, token string, body, into any)
 
 ## Test it
 
-Put the provider into `bridges/<name>/main.go` with `core.Serve`, like
-[bridges/example](../bridges/example/main.go). Package [`bridgetest`](../bridgetest) plays Econumo in
+Your bridge is a repository of its own: `go get github.com/econumo/bridge-kit@main`, the provider, and a
+`main.go` with `core.Serve`, like [bridges/example](../bridges/example/main.go). Package [`bridgetest`](../bridgetest) plays Econumo in
 your tests, and the [checker](../checker) tests the running bridge.
 [fakebank_test.go](../providers/fakebank/fakebank_test.go) shows both ends: sign-ins, wrong codes, and
 the edges of the dates.
