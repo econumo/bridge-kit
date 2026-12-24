@@ -2,8 +2,7 @@
 
 What you need to write a bridge. Bridges connect [Econumo](https://github.com/econumo/econumo), a self-hosted budgeting app, to banks.
 A bridge is a small web server that you run next to Econumo. The protocol is described in Econumo's
-guide, `docs/econumo-bridges.md`. Each bridge is a repository of its own, such as
-[econumo/bridge-simplefin](https://github.com/econumo/bridge-simplefin).
+guide, `docs/econumo-bridges.md`. Each bridge is a repository of its own.
 
 **Work in progress.** No released Econumo can use these bridges yet. For a bridge that works today, see
 [econumo/bridge-example](https://github.com/econumo/bridge-example).
