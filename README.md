@@ -23,7 +23,8 @@ guide, `docs/econumo-bridges.md`.
 |---|---|
 | [`examples/`](examples) | Whole bridges in one file |
 | [`core/`](core) | The Go library |
-| [`providers/`](providers) | Banks written with it. So far only `fakebank`, which does not exist |
+| [`providers/`](providers) | Banks written with it. [`simplefin`](providers/simplefin), and `fakebank`, which does not exist |
+| [`bridges/simplefin/`](bridges/simplefin) | SimpleFIN as a container: banks in the US and Canada |
 | [`bridges/example/`](bridges/example) | The fake bank as a container, to try out Econumo's side |
 | [`checker/`](checker) | Tests any running bridge against the rules |
 

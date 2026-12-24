@@ -64,10 +64,11 @@ func publicAddress(address string) bool {
 	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !carrierNAT.Contains(ip)
 }
 
-// newClient has no environment proxy. It opens a connection per request,
+// NewClient reaches only the hosts, as in Service.Hosts, for SearchBanks: Run has
+// Call.HTTP. It has no environment proxy. It opens a connection per request,
 // because Go silently repeats some requests when a reused connection breaks,
 // and a repeated request may send a second code.
-func newClient(hosts []string) *http.Client {
+func NewClient(hosts ...string) *http.Client {
 	dialer := &net.Dialer{
 		Timeout: 10 * time.Second,
 		// Checked when connecting, after the name was resolved.

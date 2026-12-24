@@ -48,6 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: scripts/check-container.sh
+      - run: docker build -f bridges/simplefin/Dockerfile .
 
   dco:
     name: Sign-off

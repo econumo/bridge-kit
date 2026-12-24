@@ -283,7 +283,7 @@ func (b *bridge) handle(ctx context.Context, r *wireRequest) answer {
 		return errorAnswer(err)
 	}
 	if isNew {
-		call := &Call{Request: r.request(), State: state, session: s, client: newClient(service.Hosts)}
+		call := &Call{Request: r.request(), State: state, session: s, client: NewClient(service.Hosts...)}
 		go b.run(runContext, service, call)
 	} else {
 		s.answer(r, b.answers)

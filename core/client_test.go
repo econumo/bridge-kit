@@ -38,7 +38,7 @@ func TestPublicAddress(t *testing.T) {
 
 // testClient is newClient with every connection sent to the test server.
 func testClient(t *testing.T, server *httptest.Server, hosts ...string) *http.Client {
-	c := newClient(hosts)
+	c := NewClient(hosts...)
 	g := c.Transport.(guardedTransport)
 	next := g.next.(*http.Transport)
 	next.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
@@ -81,7 +81,7 @@ func TestClientReachesOnlyListedHosts(t *testing.T) {
 }
 
 func TestClientRefusesPrivateAddresses(t *testing.T) {
-	c := newClient([]string{"localhost"})
+	c := NewClient("localhost")
 	c.Timeout = 5 * time.Second
 	resp, err := c.Get("https://localhost/")
 	if err == nil {
