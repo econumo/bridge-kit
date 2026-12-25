@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: ci }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: chore }
+    groups:
+      go: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: pip
+    directory: /examples/token-python
+    schedule: { interval: weekly }
+    commit-message: { prefix: chore }
+    groups:
+      python: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: [/bridges/example, /checker]
+    schedule: { interval: weekly }
+    commit-message: { prefix: chore }
+    groups:
+      docker: { patterns: ["*"], update-types: [minor, patch] }

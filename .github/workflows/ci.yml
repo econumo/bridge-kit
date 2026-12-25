@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race -timeout 5m ./...
+
+  examples:
+    name: Token examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - run: pip install -r examples/token-python/requirements.txt pytest==9.0.2
+      - name: At most 150 lines each
+        run: |
+          for file in examples/token-go/main.go examples/token-python/bridge.py; do
+            test "$(wc -l < "$file")" -le 150 || { echo "$file is too long"; exit 1; }
+          done
+      - run: python -B -m pytest -q -p no:cacheprovider examples
+      - run: scripts/check-token-examples.sh
+
+  container:
+    name: Example bridge and checker in containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check-container.sh
+
+  dco:
+    name: Sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - run: scripts/check-dco.sh "origin/$GITHUB_BASE_REF..HEAD^2"
