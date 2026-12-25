@@ -137,6 +137,23 @@ func (s *Session) Send() Answer {
 	return a
 }
 
+// Wait is Econumo's next request while a question needs no answer.
+func (s *Session) Wait(a Answer) Answer {
+	s.b.t.Helper()
+	s.request["ask"] = a.Ask.ID
+	a = s.Send()
+	delete(s.request, "ask")
+	return a
+}
+
+// Cancel is what Econumo sends when the user closes the dialog.
+func (s *Session) Cancel() {
+	s.b.t.Helper()
+	s.request["cancel"] = true
+	s.b.Do("POST", "/v1/accounts", s.request, &struct{}{})
+	delete(s.request, "cancel")
+}
+
 // Settle waits while the bridge is working.
 func (s *Session) Settle(a Answer) Answer {
 	s.b.t.Helper()
