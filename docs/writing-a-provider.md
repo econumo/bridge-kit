@@ -164,7 +164,8 @@ func call(ctx context.Context, c *core.Call, path, token string, body, into any)
 - **Does something stay open at the bank**, such as an item an aggregator bills for? Call `Ticket`
   with its id or token right before `Save`, in every `Run`, and set `Service.Disconnect`, which ends
   it. Econumo calls that after the user signed out, and again until it returns nil.
-- **`Waiting`** shows a text while you wait for an approval or a slow bank.
+- **`Waiting`** shows a text while you wait for an approval or a slow bank. **`WaitingAt`** adds a button
+  for a page of the bank that does not send the user back to Econumo.
 - **Ids never change.** Use the bank's. Without one, build it from things that stay the same. Econumo
   skips transactions by their id.
 - **Amounts**: `core.Minor` for cents. Never use floating-point numbers.

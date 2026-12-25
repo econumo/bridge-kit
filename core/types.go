@@ -206,4 +206,8 @@ func (c *Call) Ask(ctx context.Context, q Question) (map[string]string, error) {
 }
 
 // Waiting shows a text while Run goes on: "Approve the sign-in in the app".
-func (c *Call) Waiting(text string) { c.session.waiting(text) }
+func (c *Call) Waiting(text string) { c.session.waiting(text, nil) }
+
+// WaitingAt also opens a page of the bank, over https, that does not send the
+// user back: Run finds out by itself when they have finished there.
+func (c *Call) WaitingAt(text, page string) { c.session.waiting(text, &Link{URL: page}) }

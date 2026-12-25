@@ -313,6 +313,41 @@ func TestWaitingIsShownAtOnce(t *testing.T) {
 	})
 }
 
+func TestWaitingAtShowsThePage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
+			c.WaitingAt("Sign in on the page", "https://bank.example/sign-in")
+			time.Sleep(10 * time.Second)
+			c.Waiting("Reading your accounts")
+			time.Sleep(10 * time.Second)
+			return account(), nil
+		}))
+		a := h.post(req())
+		if q := question(t, a); q.Text != "Sign in on the page" || q.Link == nil || q.Link.URL != "https://bank.example/sign-in" || q.Link.Returns || q.OK {
+			t.Fatalf("%+v", q)
+		}
+		r := req()
+		r.Ask = a.Ask.ID
+		if q := question(t, h.post(r)); q.Text != "Reading your accounts" || q.Link != nil {
+			t.Fatalf("%+v", q)
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
+func TestWaitingAtWantsHTTPS(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
+			c.WaitingAt("Sign in on the page", "http://bank.example/sign-in")
+			return account(), nil
+		}))
+		if a := h.post(req()); a.Error != "try_later" {
+			t.Fatalf("%+v", a)
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
 func TestSessionOfAnotherConnectionIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := &smsBank{}

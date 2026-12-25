@@ -43,6 +43,7 @@ type session struct {
 	open     *openQuestion
 	waitID   string
 	waitText string
+	waitLink *Link
 	state    []byte
 	newest   string // the connection Econumo should have; empty while it is unchanged
 	ticket   string // sealed, sent with every answer from then on
@@ -85,10 +86,14 @@ func (s *session) keepTicket(data []byte) {
 	s.ticket = sealed
 }
 
-func (s *session) waiting(text string) {
+func (s *session) waiting(text string, page *Link) {
+	if page != nil && !isHTTPS(page.URL) {
+		s.stop(mistake("invalid question: link"))
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.waitID, s.waitText = rand.Text(), text
+	s.waitID, s.waitText, s.waitLink = rand.Text(), text, page
 	s.notify()
 }
 
@@ -155,7 +160,7 @@ func (s *session) answer(r *wireRequest, keys answerKeys) {
 		}
 	}
 	open := s.open
-	s.open, s.waitID, s.waitText = nil, "", ""
+	s.open, s.waitID, s.waitText, s.waitLink = nil, "", "", nil
 	open.answers <- answers
 }
 
@@ -181,7 +186,7 @@ func (s *session) wait(ctx context.Context, r *wireRequest) answer {
 			if s.waitID == "" {
 				s.waitID, s.waitText = rand.Text(), stillWorking
 			}
-			a.Ask = &wireQuestion{ID: s.waitID, Text: s.waitText}
+			a.Ask = &wireQuestion{ID: s.waitID, Text: s.waitText, Link: s.waitLink}
 			s.mu.Unlock()
 			return a
 		case saved == nil && s.newest != "" && s.newest != r.Connection:
