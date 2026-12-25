@@ -273,11 +273,12 @@ func (b *bridge) handle(ctx context.Context, r *wireRequest) answer {
 		var stop context.CancelCauseFunc
 		runContext, stop = context.WithCancelCause(context.Background())
 		created := &session{
-			key: r.key(), stop: stop, changed: make(chan struct{}), state: state,
+			key: r.key(), stop: stop, changed: make(chan struct{}), state: state, told: state != nil,
 			seal: func(state []byte) string { return sealConnection(b.keys[0], state, r.Service, r.ConnectionID) },
 		}
 		if service.Disconnect != nil {
 			created.sealed = func(ticket []byte) string { return sealTicket(b.keys[0], ticket, r.Service, r.ConnectionID) }
+			created.disconnect = func(ticket []byte) { b.endUntold(service, ticket) }
 		}
 		return created, nil
 	})
@@ -349,6 +350,10 @@ func (b *bridge) run(ctx context.Context, service Service, c *Call) {
 	b.log.Info("session finished", attrs...)
 	s.finish(a)
 	s.stop(errEnded)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ran = true
+	s.endUntold()
 }
 
 func (b *bridge) postDisconnect(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +372,13 @@ func (b *bridge) disconnect(ctx context.Context, r wireDisconnect) answer {
 	if !ok || service.Disconnect == nil {
 		return answer{Error: "unsupported"}
 	}
+	if !b.endConnection(ctx, service, ticket) {
+		return answer{Error: "try_later"}
+	}
+	return answer{}
+}
+
+func (b *bridge) endConnection(ctx context.Context, service Service, ticket []byte) bool {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
 	err := func() (err error) {
@@ -379,10 +391,20 @@ func (b *bridge) disconnect(ctx context.Context, r wireDisconnect) answer {
 	}()
 	if err != nil {
 		b.log.Warn("connection not ended", "service", service.ID, "type", errorTypes(err))
-		return answer{Error: "try_later"}
+		return false
 	}
 	b.log.Info("connection ended", "service", service.ID)
-	return answer{}
+	return true
+}
+
+// endUntold ends a connection Econumo has no ticket for, so nobody else will.
+func (b *bridge) endUntold(service Service, ticket []byte) {
+	for _, pause := range []time.Duration{0, time.Minute, 10 * time.Minute, time.Hour} {
+		time.Sleep(pause)
+		if b.endConnection(context.Background(), service, ticket) {
+			return
+		}
+	}
 }
 
 func errorAnswer(err error) answer {

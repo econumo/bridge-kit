@@ -33,24 +33,30 @@ type openQuestion struct {
 
 // session is one sign-in or sync. Its Run goes on between Econumo's requests.
 type session struct {
-	key      sessionKey
-	seal     func(state []byte) string
-	sealed   func(ticket []byte) string // nil for a service that cannot use one
-	stop     context.CancelCauseFunc
-	number   uint64 // rises with every session
-	mu       sync.Mutex
-	changed  chan struct{} // closed and replaced whenever something changes
-	open     *openQuestion
-	waitID   string
-	waitText string
-	waitLink *Link
-	state    []byte
-	newest   string // the connection Econumo should have; empty while it is unchanged
-	ticket   string // sealed, sent with every answer from then on
-	final    *answer
-	timer    *time.Timer
-	wrong    int
-	resends  int
+	key    sessionKey
+	seal   func(state []byte) string
+	sealed func(ticket []byte) string // nil for a service that cannot use one
+	// disconnect tries for a while to end a connection at the bank
+	disconnect func(ticket []byte)
+	stop       context.CancelCauseFunc
+	number     uint64 // rises with every session
+	mu         sync.Mutex
+	changed    chan struct{} // closed and replaced whenever something changes
+	open       *openQuestion
+	waitID     string
+	waitText   string
+	waitLink   *Link
+	state      []byte
+	newest     string // the connection Econumo should have; empty while it is unchanged
+	ticket     string // sealed, sent with every answer from the first Save on
+	end        func() // ends at the bank what ticket stands for; nil without a ticket
+	told       bool   // Econumo has a ticket of this connection
+	ran        bool   // Run has returned
+	over       bool   // nobody can ask for the answer any more
+	final      *answer
+	timer      *time.Timer
+	wrong      int
+	resends    int
 }
 
 func (s *session) notify() {
@@ -84,6 +90,17 @@ func (s *session) keepTicket(data []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ticket = sealed
+	data = append([]byte{}, data...)
+	s.end = func() { s.disconnect(data) }
+}
+
+// endUntold ends a sign-in that Econumo never heard of: the user closed the
+// dialog, or did not come back. It needs s.mu.
+func (s *session) endUntold() {
+	if s.ran && s.over && !s.told && s.end != nil {
+		go s.end()
+		s.end = nil
+	}
 }
 
 func (s *session) waiting(text string, page *Link) {
@@ -172,23 +189,27 @@ func (s *session) wait(ctx context.Context, r *wireRequest) answer {
 	for expired := false; ; {
 		s.mu.Lock()
 		changed := s.changed
-		a := answer{Connection: s.newest, Ticket: s.ticket}
+		a := answer{Connection: s.newest}
+		if s.state != nil { // without a connection Econumo would end it at once
+			a.Ticket = s.ticket
+		}
+		tell := func(a answer) answer {
+			s.told = s.told || a.Ticket != ""
+			s.mu.Unlock()
+			return a
+		}
 		switch {
 		case s.final != nil:
-			a = *s.final
-			s.mu.Unlock()
-			return a
+			return tell(*s.final)
 		case s.open != nil:
 			a.Ask = s.open.question.wire(s.open.id)
-			s.mu.Unlock()
-			return a
+			return tell(a)
 		case expired, s.waitID != "" && s.waitID != r.Ask:
 			if s.waitID == "" {
 				s.waitID, s.waitText = rand.Text(), stillWorking
 			}
 			a.Ask = &wireQuestion{ID: s.waitID, Text: s.waitText, Link: s.waitLink}
-			s.mu.Unlock()
-			return a
+			return tell(a)
 		case saved == nil && s.newest != "" && s.newest != r.Connection:
 			saved = time.After(afterSave)
 		}
@@ -293,6 +314,8 @@ func (m *sessions) drop(s *session) {
 	}
 	s.mu.Lock()
 	newest, ticket := s.newest, s.ticket // the bank may have replaced a token a moment ago
+	s.over = true
+	s.endUntold()
 	s.mu.Unlock()
 	s.finish(answer{Error: "try_later", Connection: newest, Ticket: ticket})
 	s.timer.Stop()

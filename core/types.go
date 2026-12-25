@@ -192,7 +192,8 @@ func (c *Call) Save(state []byte) { c.session.save(state) }
 // Ticket keeps what Service.Disconnect needs to end this connection at the bank.
 // Call it right before the Save of the sign-in, so that both go out together,
 // and in every later Run too: a ticket sealed with an old BRIDGE_KEY is replaced
-// by that. Up to 10 KiB.
+// by that. Up to 10 KiB. When the user leaves before Econumo has the ticket,
+// core ends the connection itself.
 func (c *Call) Ticket(data []byte) { c.session.keepTicket(data) }
 
 // Ask shows a question and waits for the answers, keyed by field id. They are

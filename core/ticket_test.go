@@ -186,3 +186,69 @@ func TestDisconnectWithoutTickets(t *testing.T) {
 		t.Error(w.Code)
 	}
 }
+
+// The user closed the dialog, or never came back for the answer.
+func TestASignInNobodyCollectsIsEnded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cancel, saved bool
+		want          int
+	}{"cancelled": {true, false, 1}, "forgotten": {false, false, 1}, "told already": {true, true, 0}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				bank := &plaidLike{err: errors.New("down")}
+				s := bank.service()
+				s.Run = func(ctx context.Context, c *Call) (Result, error) {
+					c.Waiting("Approve it in the app")
+					time.Sleep(time.Minute) // the bank does not hear of a cancelled ctx
+					c.Ticket([]byte("item 1"))
+					c.Save([]byte("token"))
+					time.Sleep(time.Minute)
+					return account(), nil
+				}
+				h := start(t, s)
+				a := h.post(req())
+				if a.Ask == nil || a.Ticket != "" {
+					t.Fatalf("%+v", a)
+				}
+				if tc.saved {
+					time.Sleep(61 * time.Second)
+					r := req()
+					r.Ask = a.Ask.ID
+					if a = h.post(r); a.Ticket == "" || a.Connection == "" {
+						t.Fatalf("%+v", a)
+					}
+				}
+				if tc.cancel {
+					r := req()
+					r.Cancel = true
+					h.post(r)
+				}
+				time.Sleep(20 * time.Minute)
+				if tc.want > 0 && len(bank.ended) < 2 {
+					t.Errorf("tried %d times", len(bank.ended))
+				}
+				bank.err, bank.ended = nil, nil
+				time.Sleep(3 * time.Hour)
+				if len(bank.ended) != tc.want {
+					t.Errorf("ended %q", bank.ended)
+				}
+			})
+		})
+	}
+}
+
+// Econumo ends what it has no connection for.
+func TestATicketIsNotSentBeforeTheConnection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := (&plaidLike{}).service()
+		s.Run = func(ctx context.Context, c *Call) (Result, error) {
+			c.Ticket([]byte("item 1"))
+			_, err := c.Ask(ctx, Question{Text: "Done?", OK: true})
+			return Result{}, err
+		}
+		if a := start(t, s).post(req()); a.Ask == nil || a.Ticket != "" {
+			t.Errorf("%+v", a)
+		}
+		time.Sleep(3 * time.Hour)
+	})
+}
