@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 // plaidLike keeps something at the bank that has to be ended there.
 type plaidLike struct {
+	mu    sync.Mutex
 	ended []string
 	err   error
 	slow  time.Duration
@@ -33,6 +35,8 @@ func (b *plaidLike) service() Service {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
 		b.ended = append(b.ended, string(ticket))
 		return b.err
 	}
@@ -224,13 +228,15 @@ func TestASignInNobodyCollectsIsEnded(t *testing.T) {
 					h.post(r)
 				}
 				time.Sleep(20 * time.Minute)
-				synctest.Wait()
+				bank.mu.Lock()
 				if tc.want > 0 && len(bank.ended) < 2 {
 					t.Errorf("tried %d times", len(bank.ended))
 				}
 				bank.err, bank.ended = nil, nil
+				bank.mu.Unlock()
 				time.Sleep(3 * time.Hour)
-				synctest.Wait()
+				bank.mu.Lock()
+				defer bank.mu.Unlock()
 				if len(bank.ended) != tc.want {
 					t.Errorf("ended %q", bank.ended)
 				}
