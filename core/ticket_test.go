@@ -224,11 +224,13 @@ func TestASignInNobodyCollectsIsEnded(t *testing.T) {
 					h.post(r)
 				}
 				time.Sleep(20 * time.Minute)
+				synctest.Wait()
 				if tc.want > 0 && len(bank.ended) < 2 {
 					t.Errorf("tried %d times", len(bank.ended))
 				}
 				bank.err, bank.ended = nil, nil
 				time.Sleep(3 * time.Hour)
+				synctest.Wait()
 				if len(bank.ended) != tc.want {
 					t.Errorf("ended %q", bank.ended)
 				}
