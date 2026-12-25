@@ -62,7 +62,7 @@ func signIn(ctx context.Context, c *core.Call) error {
 		err = call(ctx, c, "/confirm", "", map[string]string{"sign_in": started.SignIn, "code": sms["code"]}, &done)
 		if err == nil {
 			c.State = []byte(done.Token)
-			c.Save(c.State) // encrypted, and kept in the user's browser
+			c.Save(c.State) // encrypted, and kept by Econumo
 			return nil
 		}
 		if !errors.Is(err, errRefused) {

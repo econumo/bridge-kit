@@ -200,6 +200,9 @@ func between(t *testing.T, b *bridge, accept func(r object, open func(ask string
 		a["answer_key"] = base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
 	}
 	b.request = func(r object) {
+		if r["session"] == nil { // a disconnect
+			return
+		}
 		info := func(ask string) []byte {
 			return seal.Info(r["service"].(string), r["connection_id"].(string), r["session"].(string), ask)
 		}
@@ -545,6 +548,51 @@ func TestMutants(t *testing.T) {
 			b.answer = func(r, a object) {
 				if q, ok := a["ask"].(object); ok && r["answers_sealed"] == strings.Repeat("A", 400) {
 					q["error"] = "wrong_answer"
+				}
+			}
+		}},
+		{"a ticket that ends nothing twice", "D1", "fake-sms", func(b *bridge, _ io.Writer) {
+			ended := false
+			b.answer = func(r, a object) {
+				if r["ticket"] != nil && len(a) == 0 {
+					if ended {
+						a["error"] = "unsupported"
+					}
+					ended = true
+				}
+			}
+		}},
+		{"a ticket for everybody", "D2", "fake-sms", func(b *bridge, _ io.Writer) {
+			b.request = func(r object) {
+				if r["ticket"] != nil {
+					r["connection_id"] = connectionID
+				}
+			}
+		}},
+		{"a ticket that is not opened", "D2", "fake-sms", func(b *bridge, _ io.Writer) {
+			b.answer = func(r, a object) {
+				if r["ticket"] != nil {
+					clear(a)
+				}
+			}
+		}},
+		{"a ticket that opens as a connection", "D2", "fake-sms", func(b *bridge, _ io.Writer) {
+			tickets := map[any]any{}
+			b.request = func(r object) {
+				if connection := tickets[r["connection"]]; connection != nil {
+					r["connection"] = connection
+				}
+			}
+			b.answer = func(_, a object) {
+				if a["disconnect_ticket"] != nil && a["connection"] != nil {
+					tickets[a["disconnect_ticket"]] = a["connection"]
+				}
+			}
+		}},
+		{"a huge ticket", "D3", "fake-sms", func(b *bridge, _ io.Writer) {
+			b.answer = func(_, a object) {
+				if text, _ := a["disconnect_ticket"].(string); text != "" {
+					a["disconnect_ticket"] = text + strings.Repeat("A", 16<<10)
 				}
 			}
 		}},

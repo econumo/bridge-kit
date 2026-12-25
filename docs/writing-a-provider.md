@@ -73,7 +73,7 @@ func signIn(ctx context.Context, c *core.Call) error {
 		err = call(ctx, c, "/confirm", "", map[string]string{"sign_in": started.SignIn, "code": sms["code"]}, &done)
 		if err == nil {
 			c.State = []byte(done.Token)
-			c.Save(c.State) // encrypted, and kept in the user's browser
+			c.Save(c.State) // encrypted, and kept by Econumo
 			return nil
 		}
 		if !errors.Is(err, errRefused) {
@@ -159,8 +159,11 @@ func call(ctx context.Context, c *core.Call, path, token string, body, into any)
 - **`Ask` returns exactly what the user typed.** It may be empty. Do not turn a code into a number.
 - **Nobody there?** With `Request.Interactive` false, `Ask` returns `core.ErrNeedsUser`: pass it on.
   If the bank sends a code before you ask for it, check `Interactive` before that request.
-- **`Save` as soon as the bank replaces a token**, before anything slow. The state reaches the user's
-  browser at once. Do not save the password if there is a token.
+- **`Save` as soon as the bank replaces a token**, before anything slow. Econumo stores the state at
+  once, encrypted. Do not save the password if there is a token.
+- **Does something stay open at the bank**, such as an item an aggregator bills for? Call `Ticket`
+  with its id or token right before `Save`, in every `Run`, and set `Service.Disconnect`, which ends
+  it. Econumo calls that after the user signed out, and again until it returns nil.
 - **`Waiting`** shows a text while you wait for an approval or a slow bank.
 - **Ids never change.** Use the bank's. Without one, build it from things that stay the same. Econumo
   skips transactions by their id.

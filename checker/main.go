@@ -53,7 +53,7 @@ func stop(text string) {
 func newChecker(url, secret string, transport http.RoundTripper, answers map[string]map[string]string) *checker {
 	return &checker{
 		report: newReport(), url: strings.TrimRight(url, "/"), secret: secret, answers: answers, started: time.Now(),
-		private: map[string]bool{}, states: map[string]string{},
+		private: map[string]bool{}, states: map[string]string{}, tickets: map[string]string{},
 		http: &http.Client{
 			Transport: transport, Timeout: slowest + 5*time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

@@ -35,6 +35,7 @@ type openQuestion struct {
 type session struct {
 	key      sessionKey
 	seal     func(state []byte) string
+	sealed   func(ticket []byte) string // nil for a service that cannot use one
 	stop     context.CancelCauseFunc
 	number   uint64 // rises with every session
 	mu       sync.Mutex
@@ -44,6 +45,7 @@ type session struct {
 	waitText string
 	state    []byte
 	newest   string // the connection Econumo should have; empty while it is unchanged
+	ticket   string // sealed, sent with every answer from then on
 	final    *answer
 	timer    *time.Timer
 	wrong    int
@@ -66,6 +68,21 @@ func (s *session) save(state []byte) {
 	s.state = append([]byte{}, state...)
 	s.newest = sealed
 	s.notify()
+}
+
+func (s *session) keepTicket(data []byte) {
+	if s.sealed == nil {
+		s.stop(mistake("a ticket needs Service.Disconnect"))
+		return
+	}
+	sealed := s.sealed(data)
+	if len(sealed) > maxTicket {
+		s.stop(errTooLarge)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ticket = sealed
 }
 
 func (s *session) waiting(text string) {
@@ -150,7 +167,7 @@ func (s *session) wait(ctx context.Context, r *wireRequest) answer {
 	for expired := false; ; {
 		s.mu.Lock()
 		changed := s.changed
-		a := answer{Connection: s.newest}
+		a := answer{Connection: s.newest, Ticket: s.ticket}
 		switch {
 		case s.final != nil:
 			a = *s.final
@@ -270,9 +287,9 @@ func (m *sessions) drop(s *session) {
 		delete(m.all, s.key)
 	}
 	s.mu.Lock()
-	newest := s.newest // the bank may have replaced a token a moment ago
+	newest, ticket := s.newest, s.ticket // the bank may have replaced a token a moment ago
 	s.mu.Unlock()
-	s.finish(answer{Error: "try_later", Connection: newest})
+	s.finish(answer{Error: "try_later", Connection: newest, Ticket: ticket})
 	s.timer.Stop()
 	s.stop(errEnded)
 }

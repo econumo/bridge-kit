@@ -16,7 +16,10 @@ import (
 	"github.com/econumo/bridge-kit/internal/seal"
 )
 
-const secret = "test-only-secret-0123456789-0123456789"
+const (
+	secret       = "test-only-secret-0123456789-0123456789"
+	connectionID = "user-1.0"
+)
 
 // Answer is what a bridge returned.
 type Answer struct {
@@ -37,6 +40,7 @@ type Answer struct {
 	Ask        *Question
 	Error      string
 	Connection string
+	Ticket     string `json:"disconnect_ticket"`
 }
 
 type Question struct {
@@ -96,6 +100,15 @@ func (b *Bridge) Do(method, path string, body, into any) {
 	}
 }
 
+// Disconnect sends a ticket, as Econumo does once a connection is over, and
+// returns the error of the answer: "" when the connection has ended.
+func (b *Bridge) Disconnect(service, ticket string) string {
+	b.t.Helper()
+	var a struct{ Error string }
+	b.Do("POST", "/v1/disconnect", map[string]string{"service": service, "connection_id": connectionID, "ticket": ticket}, &a)
+	return a.Error
+}
+
 // Session is one connect or one sync.
 type Session struct {
 	b       *Bridge
@@ -106,7 +119,7 @@ type Session struct {
 // "interactive" or "connection".
 func (b *Bridge) Session(service string, changes map[string]any) *Session {
 	request := map[string]any{
-		"service": service, "connection_id": "user-1.0", "connection": nil, "session": rand.Text(), "balances_only": true, "interactive": true,
+		"service": service, "connection_id": connectionID, "connection": nil, "session": rand.Text(), "balances_only": true, "interactive": true,
 		"language": "en", "timezone": "Europe/Kyiv", "callback_url": "https://econumo.example.com/import/bridge-callback",
 	}
 	maps.Copy(request, changes)

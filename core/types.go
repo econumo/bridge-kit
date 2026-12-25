@@ -37,6 +37,12 @@ type Service struct {
 	// Run signs in if it has to and reads the bank. It runs once per session,
 	// however often Econumo repeats a request, and ctx ends with the session.
 	Run func(ctx context.Context, c *Call) (Result, error)
+
+	// Disconnect ends a connection at the bank. Only a service whose Run calls
+	// Ticket needs it. It gets what Ticket kept, some time after the user signed
+	// out, and nobody is there. Return nil once the connection is over, also when
+	// it was gone before; after an error Econumo tries again.
+	Disconnect func(ctx context.Context, client *http.Client, ticket []byte) error
 }
 
 type Bank struct {
@@ -178,10 +184,16 @@ type Call struct {
 // HTTP reaches only the service's Hosts, over https, and never repeats a request.
 func (c *Call) HTTP() *http.Client { return c.client }
 
-// Save replaces the state for next time: a token, cookies, a device id. It
-// reaches the user's browser at once, so call it as soon as the bank has
-// replaced a token, before anything that takes time.
+// Save replaces the state for next time: a token, cookies, a device id. Econumo
+// gets it at once, so call it as soon as the bank has replaced a token, before
+// anything that takes time.
 func (c *Call) Save(state []byte) { c.session.save(state) }
+
+// Ticket keeps what Service.Disconnect needs to end this connection at the bank.
+// Call it right before the Save of the sign-in, so that both go out together,
+// and in every later Run too: a ticket sealed with an old BRIDGE_KEY is replaced
+// by that. Up to 10 KiB.
+func (c *Call) Ticket(data []byte) { c.session.keepTicket(data) }
 
 // Ask shows a question and waits for the answers, keyed by field id. They are
 // exactly what the user typed, and may be empty.

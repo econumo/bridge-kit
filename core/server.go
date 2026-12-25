@@ -130,6 +130,7 @@ func NewHandler(cfg Config, services ...Service) (http.Handler, error) {
 	mux.HandleFunc("GET /v1/services", b.getServices)
 	mux.HandleFunc("GET /v1/banks", b.getBanks)
 	mux.HandleFunc("POST /v1/accounts", b.postAccounts)
+	mux.HandleFunc("POST /v1/disconnect", b.postDisconnect)
 	return b.guard(mux), nil
 }
 
@@ -271,10 +272,14 @@ func (b *bridge) handle(ctx context.Context, r *wireRequest) answer {
 		}
 		var stop context.CancelCauseFunc
 		runContext, stop = context.WithCancelCause(context.Background())
-		return &session{
+		created := &session{
 			key: r.key(), stop: stop, changed: make(chan struct{}), state: state,
 			seal: func(state []byte) string { return sealConnection(b.keys[0], state, r.Service, r.ConnectionID) },
-		}, nil
+		}
+		if service.Disconnect != nil {
+			created.sealed = func(ticket []byte) string { return sealTicket(b.keys[0], ticket, r.Service, r.ConnectionID) }
+		}
+		return created, nil
 	})
 	if err != nil {
 		if errors.Is(err, errFull) {
@@ -321,6 +326,7 @@ func (b *bridge) run(ctx context.Context, service Service, c *Call) {
 		if a, err = resultAnswer(c.Request, result, time.Now()); err == nil {
 			s.mu.Lock()
 			state := s.state
+			a.Ticket = s.ticket
 			s.mu.Unlock()
 			a.Connection = s.seal(state)
 			if body, _ := json.Marshal(a); len(body) > maxAnswer {
@@ -332,7 +338,7 @@ func (b *bridge) run(ctx context.Context, service Service, c *Call) {
 	if err != nil {
 		s.mu.Lock()
 		a = errorAnswer(err)
-		a.Connection = s.newest
+		a.Connection, a.Ticket = s.newest, s.ticket
 		s.mu.Unlock()
 		outcome = a.Error
 	}
@@ -343,6 +349,40 @@ func (b *bridge) run(ctx context.Context, service Service, c *Call) {
 	b.log.Info("session finished", attrs...)
 	s.finish(a)
 	s.stop(errEnded)
+}
+
+func (b *bridge) postDisconnect(w http.ResponseWriter, r *http.Request) {
+	var req wireDisconnect
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxTicket)).Decode(&req) != nil || !anyID.MatchString(req.ConnectionID) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	body, _ := json.Marshal(b.disconnect(r.Context(), req))
+	_, _ = w.Write(body)
+}
+
+func (b *bridge) disconnect(ctx context.Context, r wireDisconnect) answer {
+	service := b.services[r.Service]
+	ticket, ok := openTicket(b.keys, r.Ticket, r.Service, r.ConnectionID)
+	if !ok || service.Disconnect == nil {
+		return answer{Error: "unsupported"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerWithin)
+	defer cancel()
+	err := func() (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				err = panicked{p}
+			}
+		}()
+		return service.Disconnect(ctx, NewClient(service.Hosts...), ticket)
+	}()
+	if err != nil {
+		b.log.Warn("connection not ended", "service", service.ID, "type", errorTypes(err))
+		return answer{Error: "try_later"}
+	}
+	b.log.Info("connection ended", "service", service.ID)
+	return answer{}
 }
 
 func errorAnswer(err error) answer {

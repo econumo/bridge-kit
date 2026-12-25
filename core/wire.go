@@ -80,6 +80,13 @@ type answer struct {
 	Error      string        `json:"error,omitempty"`
 	RetryAfter int64         `json:"retry_after,omitempty"`
 	Connection string        `json:"connection,omitempty"`
+	Ticket     string        `json:"disconnect_ticket,omitempty"`
+}
+
+type wireDisconnect struct {
+	Service      string `json:"service"`
+	ConnectionID string `json:"connection_id"`
+	Ticket       string `json:"ticket"`
 }
 
 type wireQuestion struct {

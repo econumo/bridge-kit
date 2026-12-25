@@ -13,6 +13,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -38,9 +39,12 @@ type Bank struct {
 	mu    sync.Mutex
 	codes int
 	used  map[string]bool // tokens fake-trouble has replaced
+	ended map[string]bool // connections of fake-sms
 }
 
-func New() *Bank { return &Bank{SlowSync: 40 * time.Second, used: map[string]bool{}} }
+func New() *Bank {
+	return &Bank{SlowSync: 40 * time.Second, used: map[string]bool{}, ended: map[string]bool{}}
+}
 
 // CodesSent is the number of SMS codes so far.
 func (b *Bank) CodesSent() int {
@@ -55,10 +59,38 @@ func (b *Bank) sendCode() {
 	b.codes++
 }
 
+// Ended is the number of connections a ticket has ended.
+func (b *Bank) Ended() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.ended)
+}
+
+func (b *Bank) disconnect(_ context.Context, _ *http.Client, ticket []byte) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	remember(b.ended, string(ticket))
+	return nil
+}
+
+func (b *Bank) isOver(connection string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ended[connection]
+}
+
+// remember forgets everything now and then: growing for ever is worse.
+func remember(set map[string]bool, key string) {
+	if len(set) >= 10000 {
+		clear(set)
+	}
+	set[key] = true
+}
+
 func (b *Bank) Services() []core.Service {
 	countries := []string{"IE"}
 	return []core.Service{
-		{ID: "fake-sms", Name: "Fake Bank: SMS code", Aliases: []string{"Фейк Банк"}, Countries: countries, Background: true, MaxDays: 90, Run: b.sms},
+		{ID: "fake-sms", Name: "Fake Bank: SMS code", Aliases: []string{"Фейк Банк"}, Countries: countries, Background: true, MaxDays: 90, Run: b.sms, Disconnect: b.disconnect},
 		{ID: "fake-approval", Name: "Fake Bank: approval in the app", Countries: countries, Run: approval},
 		{ID: "fake-captcha", Name: "Fake Bank: captcha", Countries: countries, Background: true, Run: captcha},
 		{ID: "fake-oauth", Name: "Fake Bank: the bank's own page", Countries: countries, Background: true, Run: oauth},
@@ -72,12 +104,17 @@ func (b *Bank) Services() []core.Service {
 var signedIn = []byte("signed in")
 
 func (b *Bank) sms(ctx context.Context, c *core.Call) (core.Result, error) {
+	connection := string(c.State)
 	if c.State == nil {
 		if err := b.signIn(ctx, c); err != nil {
 			return core.Result{}, err
 		}
-		c.Save(signedIn)
+		connection = rand.Text()
+	} else if b.isOver(connection) {
+		return core.Result{}, core.ErrSignInAgain
 	}
+	c.Ticket([]byte(connection))
+	c.Save([]byte(connection))
 	return accounts(c, "sms"), nil
 }
 
@@ -266,10 +303,7 @@ func (b *Bank) spend(token string) bool {
 	if b.used[token] {
 		return false
 	}
-	if len(b.used) >= 10000 { // forgetting is fine, growing for ever is not
-		clear(b.used)
-	}
-	b.used[token] = true
+	remember(b.used, token)
 	return true
 }
 

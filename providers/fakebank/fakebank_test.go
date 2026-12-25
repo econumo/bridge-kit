@@ -123,6 +123,28 @@ func TestPasswordArrivesUnchanged(t *testing.T) {
 	})
 }
 
+func TestTicket(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bank := New()
+		b := bridgetest.New(t, bank.Services()...)
+		s := b.Session("fake-sms", nil)
+		a := signIns["fake-sms"](t, s, s.Send())
+		start, end := time.Now().AddDate(0, 0, -3), time.Now()
+		if _, again := syncOnce(b, "fake-sms", s.Connection(), start, end, false); len(again.Accounts) != 2 || again.Ticket == "" || a.Ticket == "" {
+			t.Fatalf("%+v", again)
+		}
+		for range 2 {
+			if got := b.Disconnect("fake-sms", a.Ticket); got != "" || bank.Ended() != 1 {
+				t.Fatalf("%q, %d ended", got, bank.Ended())
+			}
+		}
+		if _, after := syncOnce(b, "fake-sms", s.Connection(), start, end, false); after.Error != "sign_in_again" {
+			t.Errorf("%+v", after)
+		}
+		time.Sleep(time.Hour)
+	})
+}
+
 func TestRangeEdges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := bridgetest.New(t, New().Services()...)

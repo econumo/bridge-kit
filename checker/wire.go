@@ -37,6 +37,7 @@ type reply struct {
 	Ask        *question `json:"ask"`
 	Error      string    `json:"error"`
 	Connection string    `json:"connection"`
+	Ticket     string    `json:"disconnect_ticket"`
 }
 
 type account struct {
@@ -118,6 +119,7 @@ type checker struct {
 
 	private map[string]bool   // must not be in the log
 	states  map[string]string // the session each OAuth state was seen in
+	tickets map[string]string // the newest of each service
 }
 
 var errStop = errors.New("stop")
@@ -223,6 +225,11 @@ func (s *session) post(request map[string]any) (reply, error) {
 		s.checkSealed(a.Connection)
 		s.request["connection"] = a.Connection
 		c.private[a.Connection] = true
+	}
+	if a.Ticket != "" {
+		c.check("D3", len(a.Ticket) <= 16<<10, "%s: %d bytes", s.name, len(a.Ticket))
+		s.checkSealed(a.Ticket)
+		c.tickets[s.name], c.private[a.Ticket] = a.Ticket, true
 	}
 	return a, nil
 }

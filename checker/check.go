@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -126,7 +127,7 @@ func (c *checker) service(s service, all []service) {
 	}
 	answers, ok := c.answers[s.ID]
 	if !ok {
-		c.skip("needs --answers", "sign-in", "A1", "A2", "A3", "A4", "A5", "A6", "C1", "C2", "C3", "C4", "G5", "Q2", "N3", "N6")
+		c.skip("needs --answers", "sign-in", "A1", "A2", "A3", "A4", "A5", "A6", "C1", "C2", "C3", "C4", "G5", "Q2", "N3", "N6", "D1", "D2", "D3")
 		return
 	}
 	for _, value := range answers {
@@ -154,7 +155,77 @@ func (c *checker) service(s service, all []service) {
 	}
 	connection := connect.request["connection"].(string)
 	c.connection(s, all, connection)
-	c.syncs(s, connection, answers, a)
+	connection = c.syncs(s, connection, answers, a)
+	c.disconnect(s, all, connection)
+}
+
+// disconnect comes last: it ends the connection.
+func (c *checker) disconnect(s service, all []service, connection string) {
+	ticket := c.tickets[s.ID]
+	if ticket == "" {
+		c.skip("needs a service that sends disconnect_ticket", "D1", "D2", "D3")
+		return
+	}
+	send := func(service, id, ticket, authorization string) (int, string) {
+		status, raw, err := c.send("POST", "/v1/disconnect", authorization, map[string]any{"service": service, "connection_id": id, "ticket": ticket})
+		if err != nil {
+			return 0, ""
+		}
+		return status, strings.TrimSpace(string(raw))
+	}
+	status, _ := send(s.ID, connectionID, ticket, "Bearer wrong")
+	c.check("G1", status == http.StatusUnauthorized, "POST /v1/disconnect: status %d", status)
+
+	another := cmp.Or(otherService(s, all), "unknown")
+	for _, try := range []struct{ what, service, id, ticket string }{
+		{"a ticket of another connection_id", s.ID, otherID, ticket},
+		{"a ticket of another service", another, connectionID, ticket},
+		{"a changed ticket", s.ID, connectionID, changed(ticket)},
+		{"a connection", s.ID, connectionID, connection},
+	} {
+		status, body := send(try.service, try.id, try.ticket, c.bearer())
+		var a struct{ Error string }
+		ok := status == http.StatusOK && json.Unmarshal([]byte(body), &a) == nil && a.Error == "unsupported"
+		c.check("D2", ok, "%s: %s in place of the ticket did not get unsupported", s.ID, try.what)
+	}
+	try := func(connection string) string {
+		v := c.session(s.ID, connectionID, map[string]any{"connection": connection, "interactive": false})
+		defer v.cancel()
+		a, err := v.send()
+		if err == nil {
+			a, err = v.settle(a)
+		}
+		if err != nil {
+			return ""
+		}
+		return a.Error
+	}
+	c.check("D2", try(ticket) == "sign_in_again", "%s: a ticket in place of the connection did not get sign_in_again", s.ID)
+	c.check("D2", try(connection) != "sign_in_again", "%s: tickets that do not open have ended the connection", s.ID)
+
+	for _, when := range []string{"", " the second time"} {
+		status, body := send(s.ID, connectionID, ticket, c.bearer())
+		c.check("D1", status == http.StatusOK && body == "{}", "%s: a ticket did not get {}%s", s.ID, when)
+	}
+}
+
+func otherService(s service, all []service) string {
+	for _, other := range all {
+		if other.ID != s.ID {
+			return other.ID
+		}
+	}
+	return ""
+}
+
+// changed replaces one character in the middle.
+func changed(sealed string) string {
+	middle := len(sealed) / 2
+	other := "A"
+	if sealed[middle] == 'A' {
+		other = "B"
+	}
+	return sealed[:middle] + other + sealed[middle+1:]
 }
 
 // absent checks that nobody is asked when nobody is there.
@@ -402,23 +473,15 @@ func (c *checker) connection(s service, all []service, connection string) {
 		v.cancel()
 	}
 	refused("C2", "a connection of another connection_id", s.ID, otherID, connection)
-	for _, other := range all {
-		if other.ID != s.ID {
-			refused("C2", "a connection of another service", other.ID, connectionID, connection)
-			break
-		}
+	if other := otherService(s, all); other != "" {
+		refused("C2", "a connection of another service", other, connectionID, connection)
 	}
-	middle := len(connection) / 2
-	changed := "A"
-	if connection[middle] == 'A' {
-		changed = "B"
-	}
-	refused("C3", "a changed connection", s.ID, connectionID, connection[:middle]+changed+connection[middle+1:])
+	refused("C3", "a changed connection", s.ID, connectionID, changed(connection))
 	refused("C3", "a text that is no connection", s.ID, connectionID, "nonsense")
 }
 
-// syncs reads a month at once and then in two halves.
-func (c *checker) syncs(s service, connection string, answers map[string]string, connected reply) {
+// syncs reads a month at once and then in two halves. It returns the newest connection.
+func (c *checker) syncs(s service, connection string, answers map[string]string, connected reply) string {
 	days := 30
 	if s.MaxDays > 0 {
 		days = min(days, s.MaxDays)
@@ -445,7 +508,7 @@ func (c *checker) syncs(s service, connection string, answers map[string]string,
 	for i, r := range [][2]int{{days, 0}, {days, days / 2}, {days / 2, 0}} {
 		a, ok := read(day(r[0]), day(r[1]), true)
 		if !ok || !c.check("sign-in", a.Accounts != nil, "%s: a sync ended with %q", s.ID, a.Error) {
-			return
+			return connection
 		}
 		parts[i] = a
 	}
@@ -455,6 +518,7 @@ func (c *checker) syncs(s service, connection string, answers map[string]string,
 			c.check("Q3", a.Ask == nil && (a.Accounts != nil || a.Error == "needs_user" || a.Error == "try_later"), "%s: a sync without the user", s.ID)
 		}
 	}
+	return connection
 }
 
 // compare looks for ids that changed and rows that are missing.
