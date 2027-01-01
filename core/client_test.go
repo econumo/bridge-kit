@@ -2,10 +2,14 @@ package core
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +25,49 @@ func TestHostList(t *testing.T) {
 		if l.allows(host) != want {
 			t.Errorf("%s: %v", host, !want)
 		}
+	}
+}
+
+func TestHostListPorts(t *testing.T) {
+	l := hostList{"api.bank.example:8273", "www.bank.example", "*.shop.example:444"}
+	for address, want := range map[string]bool{
+		"https://api.bank.example:8273/": true, "https://api.bank.example/": false, "https://api.bank.example:443/": false,
+		"https://www.bank.example/": true, "https://www.bank.example:443/": true, "https://www.bank.example:8273/": false,
+		"https://a.shop.example:444/": true, "https://a.shop.example/": false, "http://api.bank.example:8273/": false,
+	} {
+		u, _ := url.Parse(address)
+		if (l.check(u) == nil) != want {
+			t.Errorf("%s: %v", address, !want)
+		}
+	}
+}
+
+// A bank may use certificates that are not among the public roots.
+func TestClientWithRoots(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	defer server.Close()
+	own := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	for name, roots := range map[string][]byte{"public": nil, "own": own} {
+		pool, err := rootPool(roots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := newClient(pool, "example.com")
+		next := c.Transport.(guardedTransport).next.(*http.Transport)
+		next.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", server.Listener.Addr().String())
+		}
+		resp, err := c.Get("https://example.com/")
+		if err == nil {
+			resp.Body.Close()
+		}
+		if (err == nil) != (name == "own") {
+			t.Errorf("%s roots: %v", name, err)
+		}
+	}
+	if _, err := rootPool([]byte("nonsense")); err == nil {
+		t.Error("an unreadable certificate must not pass")
 	}
 }
 
