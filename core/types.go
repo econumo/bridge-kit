@@ -7,6 +7,7 @@ package core
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net/http"
 	"strconv"
@@ -32,7 +33,14 @@ type Service struct {
 	MaxDays    int  // the longest history; core cuts a longer request to it
 
 	// Hosts are the only hosts Call.HTTP reaches: exact names, or "*.bank.example".
+	// Only port 443, unless the host names another: "api.bank.example:8443".
 	Hosts []string
+
+	// Roots are certificates (PEM) that Call.HTTP trusts for these Hosts besides the
+	// public ones, for a bank whose certificate browsers do not know.
+	Roots []byte
+
+	roots *x509.CertPool
 
 	// Run signs in if it has to and reads the bank. It runs once per session,
 	// however often Econumo repeats a request, and ctx ends with the session.
