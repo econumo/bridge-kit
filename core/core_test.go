@@ -13,9 +13,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -399,10 +399,12 @@ func TestSessionEnds(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				before := runtime.NumGoroutine()
 				var cause error
 				runs := 0
+				var running atomic.Int32 // not a count of goroutines: that has those of the whole process
 				h := start(t, run(func(ctx context.Context, c *Call) (Result, error) {
+					running.Add(1)
+					defer running.Add(-1)
 					if runs++; runs > 1 {
 						return account(), nil
 					}
@@ -413,8 +415,8 @@ func TestSessionEnds(t *testing.T) {
 				q := question(t, h.post(req()))
 				end(h)
 				synctest.Wait()
-				if cause == nil || runtime.NumGoroutine() > before {
-					t.Fatalf("Run goes on: %v", cause)
+				if n := running.Load(); cause == nil || n != 0 {
+					t.Fatalf("Run goes on: %d running, cause %v", n, cause)
 				}
 				if name != "long" {
 					wantError(t, h.reply(req(), q.ID, map[string]string{"code": "1"}), "try_later")
