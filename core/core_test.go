@@ -1003,3 +1003,15 @@ func TestEndedSessionStillBringsTheConnection(t *testing.T) {
 		}
 	})
 }
+
+func TestListenAddress(t *testing.T) {
+	for want, env := range map[string]map[string]string{
+		":8192":          {},
+		"127.0.0.1:8193": {"HOST": "127.0.0.1", "PORT": "8193"},
+		"[::1]:8192":     {"HOST": "::1"},
+	} {
+		if got := listenAddress(func(name string) string { return env[name] }); got != want {
+			t.Errorf("%v: %q, want %q", env, got, want)
+		}
+	}
+}

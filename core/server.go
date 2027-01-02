@@ -41,7 +41,17 @@ type bridge struct {
 	log      *slog.Logger
 }
 
-// Serve runs a bridge until SIGTERM. It reads BRIDGE_SECRET, BRIDGE_KEY and PORT.
+// Version is set by the build, for the log:
+// -ldflags "-X github.com/econumo/bridge-kit/core.Version=v1.0.0".
+var Version = "dev"
+
+// listenAddress is every address of the machine unless HOST names one: a
+// container is reached from outside, a service next to Econumo is not.
+func listenAddress(get func(string) string) string {
+	return net.JoinHostPort(get("HOST"), cmp.Or(get("PORT"), "8192"))
+}
+
+// Serve runs a bridge until SIGTERM. It reads BRIDGE_SECRET, BRIDGE_KEY, HOST and PORT.
 func Serve(services ...Service) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	handler, err := NewHandler(Config{
@@ -54,7 +64,7 @@ func Serve(services ...Service) {
 		os.Exit(1)
 	}
 	server := &http.Server{
-		Addr:              ":" + cmp.Or(os.Getenv("PORT"), "8192"),
+		Addr:              listenAddress(os.Getenv),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -68,7 +78,7 @@ func Serve(services ...Service) {
 	defer stop()
 	listener, err := net.Listen("tcp", server.Addr)
 	if err == nil {
-		logger.Info("bridge started", "address", server.Addr, "services", len(services))
+		logger.Info("bridge started", "version", Version, "address", server.Addr, "services", len(services))
 		err = serve(ctx, server, listener)
 	}
 	if err != nil {
